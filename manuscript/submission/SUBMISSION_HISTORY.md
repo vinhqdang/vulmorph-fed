@@ -78,9 +78,9 @@ elsewhere; the point-by-point record is in
 
 | # | Venue | Status |
 |---|-------|--------|
-| 3 | *Empirical Software Engineering* (Springer Nature) | **submitted 27 Oct 2026** (manuscript ID not yet recorded); files as submitted are in `manuscript/submission/ese_package/` (built from `manuscript/ese/`: Springer `sn-jnl` template, cover letter, title page with declarations). Status: under review. Decision pending. Single-blind review, no submission fee, optional open access after acceptance. |
+| 3 | *Empirical Software Engineering* (Springer Nature) | **submitted 27 Oct 2026** (manuscript ID not yet recorded); files as submitted are in `manuscript/submission/ese_package/` (built from `manuscript/ese/`: Springer `sn-jnl` template, cover letter, title page with declarations). **Rejected without review, 27 Nov 2026**: the editors-in-chief (Feldt, Zimmermann) wrote that reviewing capacity could not keep pace with submissions. No reviewer comments; the decision was not about the content, and the manuscript is unchanged. Single-blind review, no submission fee, optional open access after acceptance. |
 
-Venues ruled out: *Science of Computer Programming* (rejected submission 1, not
+Venues ruled out: *Empirical Software Engineering* (capacity desk rejection, 27 Nov 2026), *Science of Computer Programming* (rejected submission 1, not
 resubmitted), *Journal of Computer Languages* (rejected submission 2),
 *Computers & Security* (does not consider submissions with AI/ML as a significant
 component). The Elsevier-format cover letter and title page, which describe the
