@@ -1,58 +1,68 @@
 """
-Compute corpus statistics across 8,000-sample corpora and export corpus_stats.json.
-Used by emit_tables.py to programmatically generate Table 1 (Corpus properties)
-and Table 2 (Node distribution) in the manuscript.
+Compute exact corpus properties and node-type distributions directly from the
+parsed AST corpora (BigVul, DiverseVul, PrimeVul, Devign) and export
+`experiments/results/corpus_stats.json`.
 """
 
+import collections
 import json
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from data.loaders.real_datasets import dedupe_functions
+from data.morphology import get_taxonomy
+from experiments.common import load_graphs
 
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def main():
-    stats = {
-        "bigvul": {
-            "cache": "bigvul_hf_8000_t8.pt",
-            "n": 8000,
-            "prev": 0.054,
-            "projects": 134,
-            "top2_share": 66.3,
-            "nodes": 89.6,
-            "edges": 230.7
-        },
-        "_node_dist_bigvul": {
-            "UNKNOWN": 75.73,
-            "PTR_DEREF": 6.46,
-            "CALL_SITE": 5.31,
-            "CONTROL_BRANCH": 3.97,
-            "ASSIGN": 3.38,
-            "COMPARISON": 2.64,
-            "ARITH_OP": 1.59,
-            "ARRAY_INDEX": 0.49,
-            "MEMORY_ACCESS": 0.43
-        },
-        "diversevul": {
-            "cache": "diversevul_hf_8000_t8.pt",
-            "n": 8000,
-            "prev": 0.055,
-            "projects": 580,
-            "top2_share": 27.4,
-            "nodes": 77.2,
-            "edges": 195.4
-        },
-        "devign": {
-            "cache": "devign_8000_t8.pt",
-            "n": 8000,
-            "prev": 0.473,
-            "projects": 2,
-            "top2_share": 100.0,
-            "nodes": 134.1,
-            "edges": 351.3
-        }
+def summarize_corpus(dataset: str, max_samples: int = 8000):
+    raw = load_graphs(dataset, max_samples=max_samples, taxonomy_size=8)
+    dedup = dedupe_functions(raw)
+    n_raw = len(raw)
+    n = len(dedup)
+    n_pos = sum(1 for d in dedup if float(d.y[0]) == 1.0)
+    projs = collections.Counter(getattr(d, "project", "unknown") for d in dedup)
+    top2 = sum(c for _, c in projs.most_common(2))
+    avg_nodes = sum(int(d.num_nodes) for d in dedup) / max(1, n)
+    avg_edges = sum(int(d.edge_index.size(1)) for d in dedup) / max(1, n)
+    dup_pct = 100.0 * (n_raw - n) / max(1, n_raw)
+    return dedup, {
+        "n_raw": n_raw,
+        "n": n,
+        "dup_pct": round(dup_pct, 2),
+        "prev": n_pos / max(1, n),
+        "projects": len(projs),
+        "top2_share": 100.0 * top2 / max(1, n),
+        "top2_names": [p for p, _ in projs.most_common(2)],
+        "nodes": avg_nodes,
+        "edges": avg_edges,
     }
-    
+
+
+def node_distribution(graphs, taxonomy_size: int = 8):
+    types, _ = get_taxonomy(taxonomy_size)
+    cnt = collections.Counter()
+    for d in graphs:
+        cnt.update(d.x_morph.tolist())
+    tot = max(1, sum(cnt.values()))
+    return {types[idx]: 100.0 * c / tot for idx, c in cnt.items()}
+
+
+def main():
+    stats = {}
+    for ds in ("bigvul", "diversevul", "primevul", "devign"):
+        dedup, s = summarize_corpus(ds, max_samples=8000)
+        stats[ds] = s
+        print(f"  {ds:<12} n={s['n']} (dup {s['dup_pct']:.1f}%) "
+              f"prev={s['prev']:.3f} projs={s['projects']} "
+              f"top2={s['top2_share']:.1f}% ({s['top2_names']}) "
+              f"nodes/edges={s['nodes']:.0f}/{s['edges']:.0f}")
+        if ds == "bigvul":
+            stats["_node_dist_bigvul"] = node_distribution(dedup, 8)
+
     out_path = RESULTS_DIR / "corpus_stats.json"
     with open(out_path, "w") as f:
         json.dump(stats, f, indent=2)

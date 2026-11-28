@@ -1,0 +1,200 @@
+{
+  "bigvul_hf_8000_t8.pt": {
+    "cache": "bigvul_hf_8000_t8.pt",
+    "nodes": 732164,
+    "functions": 7606,
+    "H_phi_given_kind_ci95": [
+      0.052465559915966666,
+      0.05495636109037061
+    ],
+    "H_kind_given_phi_ci95": [
+      3.0830415743098794,
+      3.106007015548526
+    ],
+    "H_phi": 1.4550361103325158,
+    "H_kind": 4.495810740869783,
+    "H_phi_given_kind": 0.053687968721988,
+    "H_kind_given_phi": 3.094462599259255,
+    "MI_phi_kind": 1.4013481416105278,
+    "frac_phi_info_in_kind": 0.9631019681637187,
+    "frac_kind_info_lost": 0.6882991250340277,
+    "determinism": 0.9836607645281659,
+    "top_residual_kinds": [
+      {
+        "kind_id": 290,
+        "weighted_entropy": 0.030245095794830965,
+        "labels": {
+          "ARITH_OP": 8341,
+          "COMPARISON": 15305
+        }
+      },
+      {
+        "kind_id": 299,
+        "weighted_entropy": 0.01712942382747489,
+        "labels": {
+          "CALL_SITE": 40941,
+          "MEMORY_ACCESS": 2201
+        }
+      },
+      {
+        "kind_id": 289,
+        "weighted_entropy": 0.006313449099681456,
+        "labels": {
+          "ARITH_OP": 1421,
+          "COMPARISON": 4290
+        }
+      }
+    ]
+  },
+  "devign_8000_t8.pt": {
+    "cache": "devign_8000_t8.pt",
+    "nodes": 1064488,
+    "functions": 7730,
+    "H_phi_given_kind_ci95": [
+      0.060036569647966755,
+      0.0620298961858174
+    ],
+    "H_kind_given_phi_ci95": [
+      2.9682716907679296,
+      2.9933243027954592
+    ],
+    "H_phi": 1.50333129605895,
+    "H_kind": 4.423485456412878,
+    "H_phi_given_kind": 0.06106890454462821,
+    "H_kind_given_phi": 2.981223064898556,
+    "MI_phi_kind": 1.4422623915143218,
+    "frac_phi_info_in_kind": 0.9593776137670232,
+    "frac_kind_info_lost": 0.6739534003839834,
+    "determinism": 0.9762749791449035,
+    "top_residual_kinds": [
+      {
+        "kind_id": 290,
+        "weighted_entropy": 0.039803285810575725,
+        "labels": {
+          "ARITH_OP": 22218,
+          "COMPARISON": 20220
+        }
+      },
+      {
+        "kind_id": 299,
+        "weighted_entropy": 0.016734887585126916,
+        "labels": {
+          "CALL_SITE": 40645,
+          "MEMORY_ACCESS": 3547
+        }
+      },
+      {
+        "kind_id": 289,
+        "weighted_entropy": 0.00453073114892607,
+        "labels": {
+          "COMPARISON": 4450,
+          "ARITH_OP": 1488
+        }
+      }
+    ]
+  },
+  "diversevul_hf_8000_t8.pt": {
+    "cache": "diversevul_hf_8000_t8.pt",
+    "nodes": 858047,
+    "functions": 7872,
+    "H_phi_given_kind_ci95": [
+      0.05878972277024637,
+      0.06099054875495671
+    ],
+    "H_kind_given_phi_ci95": [
+      3.083139232786063,
+      3.106900237360291
+    ],
+    "H_phi": 1.4745239084091084,
+    "H_kind": 4.509697909883382,
+    "H_phi_given_kind": 0.059926317021425035,
+    "H_kind_given_phi": 3.0951003184956987,
+    "MI_phi_kind": 1.4145975913876834,
+    "frac_phi_info_in_kind": 0.9593588705617662,
+    "frac_kind_info_lost": 0.6863209865371528,
+    "determinism": 0.9811432240891234,
+    "top_residual_kinds": [
+      {
+        "kind_id": 290,
+        "weighted_entropy": 0.033915484481747554,
+        "labels": {
+          "COMPARISON": 19488,
+          "ARITH_OP": 11233
+        }
+      },
+      {
+        "kind_id": 299,
+        "weighted_entropy": 0.02014456335973472,
+        "labels": {
+          "MEMORY_ACCESS": 3409,
+          "CALL_SITE": 40445
+        }
+      },
+      {
+        "kind_id": 289,
+        "weighted_entropy": 0.0057176676294057914,
+        "labels": {
+          "COMPARISON": 4459,
+          "ARITH_OP": 1528
+        }
+      },
+      {
+        "kind_id": 363,
+        "weighted_entropy": 0.00014860155053745828,
+        "labels": {
+          "UNKNOWN": 9866,
+          "ARITH_OP": 5,
+          "PTR_DEREF": 4,
+          "CONTROL_BRANCH": 1
+        }
+      }
+    ]
+  },
+  "primevul_hf_8000_t8.pt": {
+    "cache": "primevul_hf_8000_t8.pt",
+    "nodes": 825184,
+    "functions": 7796,
+    "H_phi_given_kind_ci95": [
+      0.05887518900145246,
+      0.06116665786982718
+    ],
+    "H_kind_given_phi_ci95": [
+      3.068107450752857,
+      3.091855178500868
+    ],
+    "H_phi": 1.4816666505708018,
+    "H_kind": 4.501635974065016,
+    "H_phi_given_kind": 0.06000534147168146,
+    "H_kind_given_phi": 3.0799746649658952,
+    "MI_phi_kind": 1.4216613090991204,
+    "frac_phi_info_in_kind": 0.9595014563845621,
+    "frac_kind_info_lost": 0.6841900772764289,
+    "determinism": 0.9803122697483228,
+    "top_residual_kinds": [
+      {
+        "kind_id": 290,
+        "weighted_entropy": 0.03473156541427705,
+        "labels": {
+          "ARITH_OP": 11508,
+          "COMPARISON": 18269
+        }
+      },
+      {
+        "kind_id": 299,
+        "weighted_entropy": 0.01920792023422386,
+        "labels": {
+          "CALL_SITE": 38424,
+          "MEMORY_ACCESS": 3085
+        }
+      },
+      {
+        "kind_id": 289,
+        "weighted_entropy": 0.006065855823181469,
+        "labels": {
+          "COMPARISON": 4157,
+          "ARITH_OP": 1653
+        }
+      }
+    ]
+  }
+}

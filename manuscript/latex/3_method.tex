@@ -1,195 +1,261 @@
-\section{Operation Abstraction}
+\section{Program Graph Construction and Node Representations}
 \label{sec:method}
 
-The object of study is a labelling function that replaces a program's
-project-specific lexical surface with a small alphabet of operation types
-fixed by the language grammar. This section specifies it, states the
-projection lattice relating its three granularities, and defines the graph on
-which it operates. Section~\ref{sec:experiment} then evaluates it twice: as a
-static analysis, against annotated ground truth, and as a representation, by
-its effect on cross-project detection.
+To isolate the causal effect of node representation on cross-project
+vulnerability detection, we hold program graph construction, GNN message
+passing, readout, and optimization constant and vary solely the node-feature
+function. This section defines the program graph, specifies the six controlled
+node representations (including Type-2 identifier anonymization and a low-rank
+embedding capacity control), formalizes the multi-granularity operation taxonomy
+$\phi$ with its nesting property, and introduces our two-directional
+information-theoretic diagnostic.
 
-\subsection{Program Graphs}
+\subsection{Error-Tolerant Program Graphs}
 \label{sec:graph_construction}
 
-Each function is parsed with \texttt{tree-sitter}, an incremental,
-error-tolerant parser that recovers a usable tree from non-preprocessed C.
-That property matters here: vulnerability corpora ship isolated functions
-without their headers, so a parser requiring a complete translation unit
-cannot be used. From the resulting tree we build $G = (\mathcal{V},
-\mathcal{E})$:
-
+Function-level vulnerability benchmarks distribute isolated C/C++ functions
+without headers, build scripts, or preprocessor macro definitions, precluding
+whole-program compiler front-ends. We parse each function using
+\texttt{tree-sitter}, an incremental, error-tolerant GLR parser that recovers a
+complete concrete syntax tree from non-preprocessed C code. From each parsed
+function we construct a directed multi-relational graph
+$G = (\mathcal{V}, \mathcal{E})$:
 \begin{itemize}
-    \item $\mathcal{V}$: named AST nodes in pre-order, capped at 200;
-    \item $\mathcal{E}_{AST}$: parent--child edges, both directions;
-    \item $\mathcal{E}_{SIB}$: consecutive named siblings, giving source order;
-    \item $\mathcal{E}_{DU}$: a def-use approximation linking successive
-          occurrences of the same identifier leaf.
+    \item $\mathcal{V}$: the first $N_{\max} = 200$ named AST nodes visited in
+          pre-order traversal;
+    \item $\mathcal{E}_{\mathrm{AST}}$: bidirectional parent--child syntax edges
+          preserving hierarchical containment;
+    \item $\mathcal{E}_{\mathrm{SIB}}$: forward edges between consecutive named
+          siblings, encoding local statement and argument evaluation order;
+    \item $\mathcal{E}_{\mathrm{DU}}$: lightweight intraprocedural def-use
+          chains linking successive leaf occurrences of the same source
+          identifier.
 \end{itemize}
+Setting $\mathcal{E} = \mathcal{E}_{\mathrm{AST}} \cup
+\mathcal{E}_{\mathrm{SIB}} \cup \mathcal{E}_{\mathrm{DU}}$ yields compact
+graphs averaging $96$--$138$ nodes and $248$--$361$ directed edges across our
+four corpora (Table~\ref{tab:corpora}). Every feature mode and GNN backbone
+consumes the exact same edge index $\mathcal{E}$; interprocedural call graphs
+and alias-resolved points-to edges are intentionally omitted so that graph
+topology is invariant across all comparisons.
 
-with $\mathcal{E} = \mathcal{E}_{AST} \cup \mathcal{E}_{SIB} \cup
-\mathcal{E}_{DU}$, giving on average $\sim$130 nodes and $\sim$350 edges per
-function. We state plainly that this is a syntax graph with a data-dependence
-approximation, not a Code Property Graph~\cite{yamaguchi2014modeling}:
-interprocedural control flow and points-to-precise dependence are absent.
-Section~\ref{sec:limitations} discusses what that bounds.
-
-\subsection{The Labelling Function $\phi$}
+\subsection{The Engineered Operation Taxonomy $\phi$ and Projection Lattice}
 \label{sec:phi}
 
-Let $K$ be the node-kind alphabet of the tree-sitter C grammar ($|K| = 363$)
-and $\mathcal{T}_{32}$ the operation alphabet of Table~\ref{tab:taxonomy}. The
-abstraction is a total function
+Let $K$ denote the node-kind alphabet of the \texttt{tree-sitter} C grammar
+($|K| = 363$ named and anonymous grammar symbols, indexed $1 \dots 363$ with $0$
+reserved for padding/unknown) and $\mathcal{T}_{32}$ denote the 32-class
+fine-grained operation taxonomy summarized in Table~\ref{tab:taxonomy}. We
+define a total, deterministic labelling function
 \begin{equation}
-    \phi : \mathcal{V} \longrightarrow \mathcal{T}_{32} \cup \{\bot\},
+    \phi_{32} : \mathcal{V} \longrightarrow \mathcal{T}_{32} \cup \{\bot\},
 \label{eq:phi}
 \end{equation}
-where $\bot$ (\texttt{UNKNOWN}) labels nodes carrying no operation semantics.
-$\phi$ is deterministic and needs no name resolution, no build system and no
-whole-program context. It is defined by cases on the node's grammar kind:
-
+where $\bot$ (\texttt{UNKNOWN}) marks structural or declarative AST nodes that
+do not directly denote an executable operation. $\phi_{32}(v)$ is defined by
+four mutually exclusive syntax- and token-directed cases on $\kappa(v) \in K$:
 \begin{enumerate}
-    \item \textbf{Call expressions} are labelled by their callee name through
-          $\psi$ (Section~\ref{sec:psi}); an unrecognised callee yields
-          \texttt{CALL\_SITE}. User-defined functions, macros and calls
-          through function pointers therefore all receive a label without
-          resolution.
-    \item \textbf{Kind-determined nodes} follow a fixed table:
-          \texttt{subscript\_expression} $\to$ \texttt{ARRAY\_INDEX};
-          \texttt{field\_expression} $\to$ \texttt{FIELD\_ACCESS};
-          \texttt{cast\_expression} $\to$ \texttt{CAST};
-          \texttt{if}/\texttt{switch}/\texttt{case} $\to$ \texttt{BRANCH\_*};
-          loops $\to$ \texttt{LOOP\_*};
-          \texttt{break}/\texttt{continue}/\texttt{goto}/\texttt{return} $\to$
-          \texttt{JUMP\_*}/\texttt{RETURN};
-          \texttt{assignment\_expression} and initialising declarators $\to$
-          \texttt{ASSIGN}; \texttt{update\_expression} $\to$
-          \texttt{ARITH\_ADD}.
-    \item \textbf{Operator-determined nodes}: a \texttt{binary\_expression} is
-          labelled by its operator token ($+\,-\ \to$ \texttt{ARITH\_ADD};
-          $*\,/\ \to$ \texttt{ARITH\_MUL}; \texttt{\%} $\to$
-          \texttt{ARITH\_MOD}; bitwise $\to$ \texttt{BITWISE\_OP}; shifts
-          $\to$ \texttt{SHIFT\_OP}; equality $\to$ \texttt{COMPARISON\_EQ};
-          relational $\to$ \texttt{COMPARISON\_REL}; logical $\to$
-          \texttt{LOGICAL\_OP}). A \texttt{pointer\_expression} is
-          \texttt{PTR\_DEREF} or \texttt{ADDR\_OF} by its prefix operator;
-          unary \texttt{!} is \texttt{LOGICAL\_OP}.
-    \item \textbf{Otherwise} $\phi(v) = \bot$.
+    \item \textbf{Call expressions} ($\kappa(v) = \texttt{call\_expression}$):
+          classified by applying the callee recognizer $\psi$
+          (Section~\ref{sec:psi}) to the syntactic callee identifier; any
+          unrecognized user function, macro, or indirect call defaults to
+          \texttt{CALL\_SITE}.
+    \item \textbf{Kind-determined constructs}: mapped deterministically from
+          $\kappa(v)$ alone, e.g., \texttt{subscript\_expression} $\mapsto$
+          \texttt{ARRAY\_INDEX}, \texttt{field\_expression} $\mapsto$
+          \texttt{FIELD\_ACCESS}, \texttt{cast\_expression} $\mapsto$
+          \texttt{CAST}, conditional statements $\mapsto$ \texttt{BRANCH\_*},
+          loop statements $\mapsto$ \texttt{LOOP\_*}, control transfers
+          $\mapsto$ \texttt{JUMP\_*}/\texttt{RETURN}, assignments and
+          initializing declarators $\mapsto$ \texttt{ASSIGN}, and
+          \texttt{update\_expression} $\mapsto$ \texttt{ARITH\_ADD}.
+    \item \textbf{Operator-determined expressions}: a
+          \texttt{binary\_expression} is dispatched by its operator token into
+          \texttt{ARITH\_\{ADD,MUL,MOD\}}, \texttt{BITWISE\_OP},
+          \texttt{SHIFT\_OP}, \texttt{COMPARISON\_\{EQ,REL\}}, or
+          \texttt{LOGICAL\_OP}; a \texttt{pointer\_expression} is dispatched by
+          its prefix token (\texttt{*} vs.\ \texttt{\&}) into
+          \texttt{PTR\_DEREF} or \texttt{ADDR\_OF}; unary \texttt{!} maps to
+          \texttt{LOGICAL\_OP}.
+    \item \textbf{All other AST nodes}: assigned $\phi_{32}(v) = \bot$.
 \end{enumerate}
 
-\subsubsection{Callee classification $\psi$}
+\subsubsection{Two-stage callee classification $\psi$}
 \label{sec:psi}
 
-$\psi$ maps a callee name to an operation class in two stages.
+Real-world C repositories rarely invoke \texttt{malloc} or \texttt{free}
+directly: FFmpeg calls \texttt{av\_malloc}, GLib calls \texttt{g\_malloc},
+OpenSSL calls \texttt{OPENSSL\_malloc}, and the Linux kernel calls
+\texttt{kmalloc}. Accordingly, $\psi$ classifies callee names in two stages:
+\begin{itemize}
+    \item \textbf{Stage 1 (exact standard-library allow-list):} matches
+          documented C/POSIX memory, string, formatting, and I/O routines
+          (\texttt{malloc}, \texttt{calloc}, \texttt{realloc}, \texttt{free},
+          \texttt{memcpy}, \texttt{memmove}, \texttt{memset}, \texttt{strcpy},
+          \texttt{strncat}, \texttt{snprintf}, \texttt{sscanf}, \texttt{strlen},
+          and stream I/O primitives).
+    \item \textbf{Stage 2 (whole-component decomposition):} splits unrecognized
+          callee identifiers at underscore and camel-case boundaries into
+          lowercase word tokens and matches \emph{complete components} against
+          curated allocator, deallocator, and directional copy rules.
+\end{itemize}
+Two design constraints in $\psi$ were motivated directly by static-analysis
+auditing (Section~\ref{sec:rq_analysis}). First, Stage~2 enforces
+whole-component matching rather than substring matching, preventing false
+positives such as \texttt{\_\_put\_user} or \texttt{skb\_put} matching release
+rules via ``put'', or \texttt{float64\_is\_zero} matching memory-zeroing rules.
+Second, stream output functions (\texttt{printf}, \texttt{fprintf},
+\texttt{vprintf}) are assigned to \texttt{IO\_CALL} rather than
+\texttt{STRING\_FORMAT}, reserving formatting labels strictly for functions
+that write into caller-supplied memory buffers (\texttt{sprintf},
+\texttt{snprintf}, \texttt{vsprintf}).
 
-\textbf{Stage 1 (exact).} A fixed allow-list of C standard-library names,
-grouped by the memory effect they carry: allocation, reallocation, release,
-block copy, block set, string copy, concatenation, buffer-writing formatting,
-length query, and stream I/O.
-
-\textbf{Stage 2 (component).} Production C rarely calls those directly:
-FFmpeg wraps allocation as \texttt{av\_malloc}, GLib as \texttt{g\_malloc},
-the Linux kernel as \texttt{kmalloc}, OpenSSL as \texttt{OPENSSL\_malloc}.
-Stage 2 splits the callee identifier into components on underscore and
-camel-case boundaries and fires when a \emph{whole component} matches an
-operation word.
-
-Whole-component matching, rather than substring matching, is load-bearing.
-Substring matching --- the obvious implementation --- is measurably wrong on
-real code: it labels \texttt{\_\_put\_user} and \texttt{skb\_put} (writes) as
-release operations via ``put'', \texttt{gen\_new\_label} as allocation via
-``new'', \texttt{float64\_is\_zero} (a predicate) as a block set via ``zero'',
-and \texttt{reallocate\_view} as reallocation, while \emph{missing}
-\texttt{copy\_to\_user}, a genuine bounded copy.
-Section~\ref{sec:rq_analysis} quantifies the resulting error.
-
-We further separate stream I/O from buffer formatting. \texttt{printf} and
-\texttt{fprintf} write to a stream and carry no caller-buffer overflow
-semantics; only the \texttt{s*printf} and \texttt{scanf} families fill a
-caller-supplied buffer. The distinction is not cosmetic: in our Devign sample
-\texttt{fprintf} and \texttt{printf} alone account for 655 call sites, every
-one of which a conflated rule would count as a memory operation.
-
-\subsection{The Projection Lattice}
+\subsubsection{Nested granularity lattice}
 \label{sec:lattice}
 
-Three granularities are defined --- $\mathcal{T}_{32}$ (finest),
-$\mathcal{T}_{16}$, $\mathcal{T}_{8}$ --- related by surjections
+To test whether taxonomic detail affects cross-project learning without
+confounding independent rule sets, we define coarser alphabets
+$\mathcal{T}_{16}$ ($16$ classes) and $\mathcal{T}_{8}$ ($8$ classes,
+Table~\ref{tab:taxonomy}) via deterministic surjections
 \begin{equation}
     \pi_{16} : \mathcal{T}_{32} \to \mathcal{T}_{16}, \qquad
     \pi_{8}  : \mathcal{T}_{16} \to \mathcal{T}_{8},
 \label{eq:projections}
 \end{equation}
-each extended to fix $\bot$. Coarser labellings are compositions,
-$\phi_{16} = \pi_{16} \circ \phi$ and
-$\phi_{8} = \pi_8 \circ \pi_{16} \circ \phi$, so the granularities are nested
-\emph{by construction} rather than separately specified.
+extended with $\pi_{16}(\bot) = \pi_8(\bot) = \bot$, so that
+$\phi_{16} = \pi_{16} \circ \phi_{32}$ and
+$\phi_8 = \pi_8 \circ \pi_{16} \circ \phi_{32}$.
 
-\begin{proposition}[Nesting]
+\begin{proposition}[Partition Refinement]
 \label{prop:nesting}
-For all $u, v \in \mathcal{V}$, $\phi(u) = \phi(v) \Rightarrow \phi_{16}(u) =
-\phi_{16}(v) \Rightarrow \phi_{8}(u) = \phi_{8}(v)$. Equivalently, the
-partition of $\mathcal{V}$ induced by $\phi_8$ is coarser than that induced by
-$\phi_{16}$, which is coarser than that induced by $\phi$.
+For all $u, v \in \mathcal{V}$,
+$\phi_{32}(u) = \phi_{32}(v) \implies \phi_{16}(u) = \phi_{16}(v) \implies
+\phi_8(u) = \phi_8(v)$, and the node partitions induced by $\phi_{32}$,
+$\phi_{16}$, and $\phi_8$ form a strict chain of coarsenings satisfying
+$H(\phi_{32}) \ge H(\phi_{16}) \ge H(\phi_8)$.
 \end{proposition}
 
 \begin{proof}
-Immediate from Eq.~\eqref{eq:projections}: $\phi_{16}$ and $\phi_8$ are
-compositions of $\phi$ with total functions, and applying a function to equal
-arguments yields equal results. The induced partitions are the preimages of a
-chain of surjections, hence a chain of coarsenings.
+Because $\phi_{16}$ and $\phi_8$ are functional compositions of $\phi_{32}$
+with total deterministic maps $\pi_{16}$ and $\pi_8$, equality of $\phi_{32}$
+images implies equality under each composition, and the data-processing
+inequality for deterministic functions yields
+$H(\phi_{32}) \ge H(\pi_{16}(\phi_{32})) \ge H(\pi_8(\pi_{16}(\phi_{32})))$.
 \end{proof}
-
-The consequence is that varying granularity varies exactly one quantity --- the
-coarseness of a single labelling --- so the granularity experiment in
-Section~\ref{sec:experiment} is interpretable, which a comparison of three
-independently designed schemes would not be.
 
 \begin{table}[t]
 \centering
-\caption{The $|\mathcal{T}_8| = 8$ operation alphabet and the
-$\mathcal{T}_{32}$ classes each abstracts. $\bot$ (\texttt{UNKNOWN}) labels
-nodes with no operation semantics: declarations, identifiers, literals,
-punctuation.}
+\caption{The coarse $|\mathcal{T}_8| = 8$ operation taxonomy and the
+$\mathcal{T}_{32}$ classes each category abstracts. $\bot$ (\texttt{UNKNOWN})
+labels AST nodes without direct operation semantics (declarations, identifiers,
+literals, type specifiers).}
 \label{tab:taxonomy}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lll}
 \toprule
-$\mathcal{T}_8$ & abstracts ($\mathcal{T}_{32}$) & carries \\
+$\mathcal{T}_8$ category & Fine-grained $\mathcal{T}_{32}$ classes merged & Semantic role \\
 \midrule
-\texttt{MEMORY\_ACCESS} & \texttt{MEMORY\_\{ALLOC,REALLOC,FREE,COPY,SET\}}, \texttt{STRING\_\{COPY,CONCAT,FORMAT,LENGTH\}} & buffer lifetime, bounds \\
-\texttt{ARRAY\_INDEX}   & \texttt{ARRAY\_INDEX} & indexed access \\
-\texttt{PTR\_DEREF}     & \texttt{PTR\_DEREF}, \texttt{ADDR\_OF}, \texttt{FIELD\_ACCESS}, \texttt{CAST} & indirection \\
-\texttt{CONTROL\_BRANCH}& \texttt{BRANCH\_\{IF,SWITCH\}}, \texttt{LOOP\_\{FOR,WHILE\}}, \texttt{JUMP\_\{BREAK,GOTO\}}, \texttt{RETURN} & reachability \\
-\texttt{ARITH\_OP}      & \texttt{ARITH\_\{ADD,MUL,MOD\}}, \texttt{BITWISE\_OP}, \texttt{SHIFT\_OP} & value computation \\
-\texttt{COMPARISON}     & \texttt{COMPARISON\_\{EQ,REL\}}, \texttt{LOGICAL\_OP} & guards \\
-\texttt{CALL\_SITE}     & \texttt{CALL\_SITE}, \texttt{IO\_CALL} & unresolved or non-memory calls \\
-\texttt{ASSIGN}         & \texttt{ASSIGN} & value flow \\
+\texttt{MEMORY\_ACCESS} & \texttt{MEMORY\_\{ALLOC,REALLOC,FREE,COPY,SET\}}, \texttt{STRING\_\{COPY,CONCAT,FORMAT,LENGTH\}} & Heap/buffer lifetime \& bounds \\
+\texttt{ARRAY\_INDEX}   & \texttt{ARRAY\_INDEX} & Indexed memory offset \\
+\texttt{PTR\_DEREF}     & \texttt{PTR\_DEREF}, \texttt{ADDR\_OF}, \texttt{FIELD\_ACCESS}, \texttt{CAST} & Pointer indirection \& layout \\
+\texttt{CONTROL\_BRANCH}& \texttt{BRANCH\_\{IF,SWITCH\}}, \texttt{LOOP\_\{FOR,WHILE\}}, \texttt{JUMP\_\{BREAK,GOTO\}}, \texttt{RETURN} & Control-flow reachability \\
+\texttt{ARITH\_OP}      & \texttt{ARITH\_\{ADD,MUL,MOD\}}, \texttt{BITWISE\_OP}, \texttt{SHIFT\_OP} & Numeric \& bit computation \\
+\texttt{COMPARISON}     & \texttt{COMPARISON\_\{EQ,REL\}}, \texttt{LOGICAL\_OP} & Sanitizing guards \& predicates \\
+\texttt{CALL\_SITE}     & \texttt{CALL\_SITE}, \texttt{IO\_CALL} & Unresolved or stream-I/O calls \\
+\texttt{ASSIGN}         & \texttt{ASSIGN} & State mutation \& value flow \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\subsection{Node Features}
+\subsection{Six Controlled Node Feature Representations}
 \label{sec:features}
 
-A node is represented as the sum of two embeddings, both over
-\emph{project-invariant} alphabets:
-\begin{equation}
-    \mathbf{x}_v = E_{\mathrm{op}}\big[\phi_8(v)\big]
-                 + E_{\mathrm{kind}}\big[\kappa(v)\big],
-\label{eq:features}
-\end{equation}
-where $\kappa(v) \in K$ is the grammar kind and $E_{\mathrm{op}},
-E_{\mathrm{kind}}$ are learned tables with $|\mathcal{T}_8|+1 = 9$ and
-$|K|+1 = 364$ rows. Both alphabets are fixed by the C grammar and the
-taxonomy, hence identical across projects and corpora. That invariance is the
-property we claim explains transfer, and it is what
-Section~\ref{sec:experiment} tests against a lexical baseline under an
-otherwise identical protocol.
+Every node $v \in \mathcal{V}$ is mapped to an initial $d$-dimensional vector
+$\mathbf{x}_v \in \mathbb{R}^d$ ($d = 64$) under one of six feature modes,
+ordered from project-specific surface text to project-invariant syntactic and
+semantic alphabets:
+\begin{enumerate}
+    \item \textbf{Lexical token (\texttt{lexical}):} Each leaf AST node carries
+          its exact C source token, and each internal AST node carries its
+          syntactic operator or keyword token (e.g., \texttt{if}, \texttt{for},
+          \texttt{return}, \texttt{=}, \texttt{[]}, \texttt{call}, or the exact
+          binary/unary operator symbol, with \texttt{<EMPTY>} when no surface
+          operator exists) so that grammar nonterminal names never leak into the
+          lexical baseline. A frequency-ranked vocabulary of $|V| = 5{,}000$
+          tokens (plus \texttt{<UNK>}) is fitted \emph{exclusively on the
+          training projects of each cross-validation fold}, mapping unseen
+          held-out project tokens to \texttt{<UNK>}.
+    \item \textbf{Anonymized alpha-renaming (\texttt{normalized},
+          \texttt{VAR}/\texttt{FUN}):} Following Type-2 clone and gadget
+          normalization~\cite{li2018vuldeepecker, li2022sysevr}, user-defined
+          variable identifiers within each function are deterministically
+          renamed in order of first appearance to \texttt{VAR1}\dots\texttt{VAR64},
+          user-defined callees to \texttt{FUN1}\dots\texttt{FUN32}, user-defined
+          type identifiers to \texttt{TYPE1}\dots\texttt{TYPE32}, and numeric
+          and string literals to \texttt{<NUM>} and \texttt{<STR>}, while C
+          keywords, operators, and standard library/POSIX API names in Stage~1
+          of $\psi$ are retained verbatim. The resulting token vocabulary is
+          likewise fitted strictly on training projects per fold.
+    \item \textbf{Engineered operation taxonomy (\texttt{op}, $\phi_8$):}
+          $\mathbf{x}_v = E_{\mathrm{op}}[\phi_8(v)]$, with learned embedding
+          table $E_{\mathrm{op}} \in \mathbb{R}^{(|\mathcal{T}_8|+1) \times d}$
+          ($9$ rows). Note that while $\mathbf{x}_v$ stores no identifier
+          string, $\phi$ inspects callee text at call nodes, transmitting at
+          most $\log_2(|\mathcal{T}_{32}|+1) \approx 5.04$ bits of name-derived
+          information per call site.
+    \item \textbf{Parser grammar node kind (\texttt{kind}, $\kappa$):}
+          $\mathbf{x}_v = E_{\mathrm{kind}}[\kappa(v)]$, with
+          $E_{\mathrm{kind}} \in \mathbb{R}^{(|K|+1) \times d}$ ($364$ rows).
+          This representation uses only the parser's built-in C grammar node
+          type, requiring zero API lists, zero identifier heuristics, and zero
+          per-fold vocabulary fitting.
+    \item \textbf{Rank-9 bottleneck capacity control (\texttt{kind\_proj9}):}
+          Because $E_{\mathrm{kind}}$ has $364$ rows ($23{,}296$ parameters at
+          $d = 64$) whereas $E_{\mathrm{op}}$ has only $9$ rows ($576$
+          parameters), a raw comparison could confound alphabet content with
+          embedding rank and parameter count. We therefore evaluate a low-rank
+          factorization
+          \begin{equation}
+              \mathbf{x}_v = W_2 E_{\mathrm{kind}}^{(9)}[\kappa(v)], \qquad
+              E_{\mathrm{kind}}^{(9)} \in \mathbb{R}^{364 \times 9},\;
+              W_2 \in \mathbb{R}^{d \times 9},
+          \label{eq:kind_proj9}
+          \end{equation}
+          which restricts $\kappa$ to at most a $9$-dimensional linear subspace
+          matching the exact rank ceiling of $\phi_8$.
+    \item \textbf{Combined representation (\texttt{op\_kind},
+          $\kappa + \phi_8$):}
+          \begin{equation}
+              \mathbf{x}_v = E_{\mathrm{op}}\big[\phi_8(v)\big]
+                           + E_{\mathrm{kind}}\big[\kappa(v)\big],
+          \label{eq:features}
+          \end{equation}
+          testing whether enriching grammar node kinds with semantic operation
+          classes yields additive cross-project signal.
+\end{enumerate}
 
-One caveat, stated precisely. Node \emph{features} contain no identifier, but
-$\phi$ \emph{consults} identifier text to classify a callee, so a bounded
-amount of name-derived information --- at most
-$\log_2(|\mathcal{T}_{32}|+1) \approx 5$ bits per call node --- influences the
-representation. What does not survive is the identifier itself, its spelling,
-or any project-specific vocabulary.
+\subsection{Two-Directional Information-Theoretic Diagnostic}
+\label{sec:info_method}
+
+Because both $\phi_8 : \mathcal{V} \to \mathcal{T}_8 \cup \{\bot\}$ and
+$\kappa : \mathcal{V} \to K$ are deterministic functions of the same AST node,
+their empirical joint distribution $P(\phi_8, \kappa)$ over all AST nodes in a
+corpus is exact and free of model training noise. Writing Shannon entropy in
+bits ($H(X) = -\sum_x P(x) \log_2 P(x)$), the two conditional entropies test
+complementary hypotheses prior to training any GNN:
+\begin{align}
+    H(\phi_8 \mid \kappa) &= H(\phi_8, \kappa) - H(\kappa), \label{eq:h_fwd} \\
+    H(\kappa \mid \phi_8) &= H(\phi_8, \kappa) - H(\phi_8). \label{eq:h_bwd}
+\end{align}
+Here $H(\phi_8 \mid \kappa)$ measures the \emph{novel information} (in bits per
+node) that the engineered taxonomy supplies beyond the parser's grammar kind;
+if $H(\phi_8 \mid \kappa) \approx 0$, then $\kappa + \phi_8$ is informationally
+redundant with $\kappa$. Conversely, $H(\kappa \mid \phi_8)$ measures the
+\emph{syntactic information discarded} when collapsing $364$ grammar kinds into
+$9$ operation categories; if $H(\kappa \mid \phi_8)$ is a large fraction of
+$H(\kappa)$, then $\phi_8$ alone acts as a heavily lossy compression of the
+grammar alphabet. We complement conditional entropy with the node-level
+deterministic predictability rate
+$\mathrm{Det}(\phi_8 \mid \kappa) = \sum_{k \in K} P(\kappa = k) \max_{t}
+P(\phi_8 = t \mid \kappa = k)$, the exact Bayes accuracy of predicting
+$\phi_8(v)$ from $\kappa(v)$ alone.

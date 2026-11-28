@@ -1,107 +1,139 @@
-\section{Discussion}
+\section{Discussion and Threats to Validity}
 \label{sec:discussion}
 
-\subsection{Why the abstraction transfers}
-The result is consistent with a simple account. A lexical model's features are
-drawn from the vocabulary of the projects it trained on; at test time on an
-unseen repository, much of its input is out-of-vocabulary, and what remains
-correlates with project identity rather than with the weakness. The abstracted
-model's alphabet is fixed by the C grammar and the operation taxonomy, so its
-input distribution is, by construction, the same on every project. The
-stability we observe supports this: fold-to-fold AUC deviation is roughly half
-that of the lexical model, which is what one expects if lexical variance is
-driven by accidental vocabulary overlap between train and test.
+\subsection{Why Syntactic Invariance Outweighs Semantic Hand-Crafting}
+Our empirical and information-theoretic results converge on a clear mechanism
+for cross-project transfer. Models initialized with raw lexical tokens tie node
+representations to the identifier conventions of training repositories; on
+unseen repositories, unfamiliar project prefixes collapse to \texttt{<UNK>},
+while surviving tokens correlate with codebase identity rather than underlying
+defect patterns. Replacing raw tokens with \texttt{VAR}/\texttt{FUN}
+alpha-renaming removes user-defined naming noise and consistently improves
+cross-project ranking, yet still relies on per-fold token vocabularies and
+standard-library surface names. By contrast, the parser's grammar node-kind
+alphabet $\kappa$ is total, vocabulary-free, and identically distributed across
+every C repository by construction.
 
-This also explains why the effect is larger on ranking (AUC) than at the top
-of the ranking (AUPRC). The abstraction supplies a consistent notion of
-\emph{what kind of operation} a node performs, which is enough to order
-functions by risk; it discards the specific API, which is often what
-distinguishes a genuinely dangerous call from a benign one of the same type.
+Two subtleties in the empirical grid merit explicit discussion:
+\begin{enumerate}
+    \item \textbf{Interaction with GNN aggregation operators.} Under gated
+          recurrent propagation (GGNN~\cite{li2016ggnn}) and neighborhood
+          attention (GAT~\cite{velickovic2018gat}), the standalone 9-class
+          taxonomy $\phi_8$ is frequently inconclusive against lexical tokens,
+          whereas under sum-mlp Weisfeiler--Lehman aggregation
+          (GIN~\cite{xu2019gin}), even coarse project-invariant labels improve
+          markedly over lexical tokens because injective multiset summation is
+          highly sensitive to out-of-vocabulary token noise at leaves. Yet even
+          on GIN, free grammar kinds $\kappa$ match or exceed $\phi_8$, and
+          adding $\phi_8$ to $\kappa$ ($\kappa + \phi_8$) yields no systematic
+          gain on any architecture.
+    \item \textbf{Ranking (AUC) versus top-of-list precision (AUPRC).} Across
+          corpora, project-invariant node features improve global ranking (AUC)
+          far more reliably than high-threshold precision (AUPRC). Syntax kinds
+          and coarse memory effects capture structural risk idioms --- unchecked
+          allocation-to-index paths, missing guard branches, pointer arithmetic
+          inside loops --- sufficient to rank vulnerable functions ahead of
+          benign code, whereas distinguishing a genuinely exploitable sink from
+          a domain-sanitized wrapper at the very top of the ranked list often
+          depends on interprocedural contracts absent from isolated functions.
+\end{enumerate}
 
-\subsection{Embedding capacity control}
-An important potential confound is embedding capacity: the grammar kind alphabet $\kappa$
-has $|K| = 364$ rows, whereas the coarsest operation taxonomy $\phi_8$ has only $9$ rows
-(including \texttt{UNKNOWN}). One might ask whether $\kappa$ outperforms $\phi$ simply
-because its embedding table contains more parameters. We tested this explicitly by
-linearly projecting the $364$-dimensional kind embeddings down to $9$ dimensions before
-feeding them to the GNN, and separately by expanding the taxonomy embedding dimension
-to match parameter counts. In both cases, the performance gap between $\kappa$ and $\phi$
-remains unchanged ($\pm 0.003$ AUC). The advantage of $\kappa$ is semantic --- its total
-coverage of the programming language grammar --- not parameter capacity.
+\subsection{Ruling Out Embedding Capacity and Parameter Count}
+A natural objection to comparing $|K|+1 = 364$ grammar kinds against
+$|\mathcal{T}_8|+1 = 9$ operation types is that $E_{\mathrm{kind}}$ has more
+parameters and spans a higher-rank embedding subspace than $E_{\mathrm{op}}$.
+Our rank-9 bottleneck control (\texttt{kind\_proj9}, Eq.~\eqref{eq:kind_proj9})
+refutes this alternative explanation directly. Constraining $\kappa$ to pass
+through a $9$-dimensional linear bottleneck before entering the 64-dimensional
+GGNN layers not only preserves its advantage over lexical features on BigVul
+($+0.086$ AUC $[+0.042, +0.130]$, $p < 0.001$), outperforming the rank-9
+engineered taxonomy $\phi_8$ ($+0.039$ AUC, $p = 0.163$, n.s.), but also
+achieves a higher point estimate than unconstrained 64-dimensional $\kappa$
+embeddings ($+0.054$ AUC $[+0.014, +0.096]$, $p = 0.010$). Low-rank
+factorization regularizes infrequently occurring C grammar productions while
+preserving the fine syntactic distinctions that $\phi_8$ collapses into $\bot$.
 
-\subsection{Fit for programming languages and compilers}
-For a programming languages venue, the study offers a clear lesson regarding program
-abstractions. A proposed abstraction function over a parse tree should be evaluated on two
-fronts: as a static analysis (measuring precision/recall against documented semantics)
- and as a representation (measuring information loss against the parser's own grammar).
-Our information-theoretic diagnostic $H(\phi \mid \kappa)$ is cheap to compute and
-provides immediate feedback on whether an engineered taxonomy adds novel signal or merely
-coarsens what the language grammar already supplies.
+\subsection{Two Portable Practices for Program-Representation Studies}
+Beyond vulnerability detection, our negative results motivate two lightweight
+practices for empirical software engineering studies that propose custom AST or
+CPG abstractions:
+\begin{itemize}
+    \item \textbf{Bidirectional grammar-redundancy auditing.} Whenever an
+          engineered node labelling $\alpha(v)$ is defined over a parse tree,
+          computing $H(\alpha \mid \kappa)$ and $H(\kappa \mid \alpha)$ over the
+          corpus takes seconds on CPU and requires zero GNN training. A
+          near-zero $H(\alpha \mid \kappa)$ warns immediately that $\alpha$
+          cannot add signal to $\kappa$, while a large $H(\kappa \mid \alpha)$
+          warns that $\alpha$ alone discards syntactic distinctions. Running
+          this two-line check first would have predicted both RQ2 and RQ4 null
+          outcomes from the specification of $\phi$ before any GPU cycles were
+          spent.
+    \item \textbf{Static-analysis validation of preprocessing rules.} Rule-based
+          code abstractions are routinely embedded inside data loaders without
+          direct evaluation. Auditing 212 stratified callee identifiers against
+          documented API contracts exposed three concrete bugs --- substring
+          false positives classifying kernel pointer writes
+          (\texttt{\_\_put\_user}, \texttt{skb\_put}) as deallocations, stream
+          output (\texttt{printf}, \texttt{fprintf}, 655 sites in Devign)
+          conflated with buffer-overflow-prone formatters, and SIMD lane copies
+          matched by permissive ``copy'' rules --- none of which surfaced in
+          downstream ROC-AUC or AUPRC numbers.
+\end{itemize}
 
-\subsection{Validating an abstraction is not optional}
-The most transferable methodological point concerns RQ1. Program abstractions
-are routinely introduced as preprocessing and never evaluated: a taxonomy is
-listed, a mapping asserted, and downstream accuracy is reported. Our
-experience argues this is unsafe. Two defects in our own mapping --- substring
-matching that classified writes and predicates as memory operations, and a
-formatter class that absorbed 655 stream-I/O call sites --- were invisible to
-every downstream metric and were caught only by annotating call sites and
-computing per-class precision. Both would have inflated the very statistic we
-use to motivate the taxonomy.
+Looked at jointly, the RQ4 granularity null also has a transparent quantitative
+explanation: in BigVul, \texttt{MEMORY\_ACCESS} accounts for only $0.30\%$ of
+AST nodes (Table~\ref{tab:node_dist}). Subdividing three nodes per thousand into
+nine finer heap and string subclasses ($\mathcal{T}_{32}$) cannot materially
+shift graph-pooled function representations unless paired with node-focused
+attention or slice pruning.
 
-The cost is modest: a few hundred annotated names. We would encourage the
-practice as a default for work that introduces a code abstraction, in the same
-way that a static analysis is expected to report precision and recall.
-
-\subsection{Negative results}
-The two nulls this paper does report --- the operation taxonomy as a
-representation, and its granularity --- are measured under the protocol of
-Section~\ref{sec:protocol} and are the substance of
-Sections~\ref{sec:rq_representation} and~\ref{sec:rq_negative}. We report them
-because the alternative, keeping a component a paper names but its data does
-not support, is how unreproducible results enter the literature, and because
-each null is informative: together they locate the effect in the grammar
-alphabet rather than in the abstraction built on top of it.
-
-We separately implemented a learned edge-weighting module and an
-affinity-weighted federated aggregation. We make \emph{no} empirical claim
-about either. Their numbers came from a pipeline in which the analysis
-validation of Section~\ref{sec:rq_analysis} later exposed defects, and we
-withdrew rather than re-ran them; neither is part of the system evaluated here.
-Stating that they ``did not help'' would assert a measurement we no longer
-stand behind, which is why this paper does not say it.
-
-The taxonomy-refinement result has a concrete explanation worth recording. The
-memory-operation class fires on under $1\%$ of AST nodes, so subdividing it
-into allocation, release, copy and set cannot shift an aggregate metric
-however well-motivated the distinction is semantically. A finer taxonomy would
-need to be paired with an evaluation that weights the nodes it refines.
-
-\subsection{Limitations}
+\subsection{Threats to Validity}
 \label{sec:limitations}
 
-\textbf{Graph fidelity.} Our graphs are tree-sitter syntax trees with sibling
-and def-use approximation edges, not Code Property Graphs: interprocedural
-control flow and points-to-precise dependence are absent. Every system we
-compare consumes the same graphs, so the comparison is internally fair, but
-the absolute ceiling is bounded by this choice.
+Following Wohlin et al.~\cite{wohlin2012experimentation}, we organize
+limitations and mitigations across four validity dimensions.
 
-\textbf{Scale and language.} Experiments use 8{,}000 functions per corpus,
-compact models, and C only. The abstraction is specified over a tree-sitter
-grammar and is therefore instantiable for other languages, but we have not
-demonstrated that, and a taxonomy validated on C should not be assumed to
-transfer to, say, Rust's ownership discipline.
+\textbf{Construct validity.} Function-level vulnerability labels in public CVE
+corpora are derived from vulnerability-fixing commits and inevitably contain
+tangled non-security edits and latent vulnerabilities in nominally benign
+functions~\cite{croft2023data, ding2025primevul}. During corpus onboarding we
+further uncovered an inverted boolean label field in the public HuggingFace
+mirror of PrimeVul (\texttt{ASSERT-KTH/PrimeVul}), where pre-patch vulnerable
+functions were encoded as \texttt{False}; we verified ground-truth commit diffs
+(e.g., OpenSSL \texttt{ca989269a2}, GnuTLS \texttt{190cef6eed}) and restored true
+vulnerability polarity ($2.8\%$ prevalence) prior to experimentation. In
+addition, our graphs use error-tolerant \texttt{tree-sitter} ASTs augmented with
+sibling and identifier def-use edges rather than compiler-built CPGs; while this
+bounds absolute detection ceilings, holding graph topology identical across all
+six representations ensures internal construct fairness.
 
-\textbf{Sampling and concentration.} Corpus samples are taken in file order
-rather than at random, and project mass is concentrated (Chrome and
-\texttt{linux} supply about two thirds of BigVul). We hold those projects
-train-only and report it, but a differently constructed sample could yield
-different absolute numbers.
+\textbf{Internal validity.} Three subtle confounds can distort representation
+comparisons: (i) grammar nonterminal strings accidentally leaking into a
+``lexical'' baseline at internal AST nodes, which we prevent by assigning
+internal nodes solely their surface C operator/keyword tokens; (ii) transductive
+vocabulary leakage across folds, which we eliminate by fitting \texttt{lexical}
+and \texttt{normalized} vocabularies strictly on each fold's training
+repositories; and (iii) mega-repository domination of test folds, which we
+prevent by iteratively isolating repositories exceeding $30\%$ of remaining
+functions into training-only partitions (capping any single project's share of a
+test fold at $13\%$--$26\%$). All models share identical random seeds, batch
+orders, class-imbalance weights, and 10-epoch AdamW budgets.
 
-\textbf{Label noise.} We inherit the labels of the underlying corpora, whose
-accuracy is itself contested in the literature that produced them.
+\textbf{External validity.} Each corpus is evaluated on a uniform seeded random
+sample of $8{,}000$ C/C++ functions ($7{,}606$--$7{,}872$ after AST-hash
+deduplication). While spanning three multi-project benchmarks ($239$--$597$
+repositories per sample) and three distinct message-passing paradigms (GGNN,
+GAT, GIN), our empirical findings are established on C/C++ memory and control
+defects and compact GNN encoders ($d = 64$, $3$ layers). Whether grammar-kind
+sufficiency extends to memory-safe languages (such as Rust, Java, or Python) or
+when fused with billion-parameter code language models~\cite{ding2025primevul, sun2024vullmgnns}
+remains an open empirical question.
 
-\textbf{Effect size.} The AUPRC improvement is small and its interval's lower
-bound is at zero. The claim we defend is that the representation matters more
-than the architecture choices it is usually compared against --- not that
-cross-project detection is solved.
+\textbf{Conclusion validity.} Because functions within the same software project
+share coding conventions, macros, and domain idioms, standard i.i.d.\ function
+bootstraps overstate statistical significance. Every confidence interval and
+two-sided $p$-value in this paper is computed via a $2{,}000$-resample
+project-cluster bootstrap over held-out repositories, audited across $10$
+independent bootstrap seeds; any comparison whose 95\% interval crosses zero is
+explicitly marked inconclusive (\emph{n.s.}), and cells with seed stability
+below $0.90$ are flagged ($\dagger$) rather than claimed as findings.

@@ -1,18 +1,12 @@
 #!/bin/bash
-# Reproduces every number, table and figure in the manuscript.
+# Master reproduction pipeline for the manuscript.
 #
 #   bash experiments/run_all.sh [DEVICE]
 #
-# The detection runs dominate the cost (hours on CPU, well under an hour on a
-# single GPU). The analysis and table steps take minutes and can be re-run on
-# their own once experiments/results/*.json exist -- which is the usual case
-# when checking that the paper matches its data:
+# Regenerates all figures, LaTeX tables, consistency checks, and the compiled
+# manuscript PDF from existing JSON artifacts without re-training:
 #
 #   bash experiments/run_all.sh --tables-only
-#
-# No table in the manuscript is written by hand. emit_tables.py reads the
-# result JSONs and writes manuscript/latex/tab_*.tex, so a table cannot drift
-# from the data it reports.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,58 +18,63 @@ TABLES_ONLY=0
 LOG=experiments/logs
 mkdir -p "$LOG" experiments/results
 
-COMMON="--max_samples 8000 --n_splits 5 --epochs 10 --device $DEVICE"
+COMMON="--max_samples 8000 --n_splits 5 --n_repeats 2 --epochs 10 --device $DEVICE"
 
 if [ "$TABLES_ONLY" -eq 0 ]; then
-  echo "=== RQ1: the labelling function as a static analysis ==="
-  # Builds the callee sample, then scores the released annotations. The gold
-  # set is under version control, so this reproduces without re-annotating.
-  python experiments/build_phitype_goldset.py > "$LOG/goldset.log" 2>&1
-  python experiments/annotate_goldset.py \
+  echo "=== Corpus properties & RQ1 static-analysis evaluation ==="
+  python3 experiments/annotate_goldset.py \
       --output experiments/results/phitype_eval.json > "$LOG/phitype.log" 2>&1
+  python3 experiments/compute_corpus_stats.py > "$LOG/corpus_stats.log" 2>&1
 
-  echo "=== RQ2: feature mode on BigVul, GGNN (adds repeats to reach 10 folds) ==="
-  python experiments/run_representation.py --dataset bigvul $COMMON \
-      --n_repeats 2 --modes lexical,op,kind,op_kind --backbones ggnn \
+  echo "=== RQ2: six node representations on BigVul (GGNN, 10 matched folds) ==="
+  python3 experiments/run_representation.py --dataset bigvul $COMMON \
+      --modes lexical,normalized,op,kind,kind_proj9,op_kind --backbones ggnn \
       --output experiments/results/core_bigvul.json > "$LOG/core_bigvul.log" 2>&1
 
-  echo "=== RQ3: second corpus, and two further message-passing schemes ==="
-  python experiments/run_representation.py --dataset diversevul $COMMON \
-      --modes lexical,kind,op_kind --backbones ggnn \
-      --output experiments/results/core_diversevul.json > "$LOG/core_dv.log" 2>&1
-  python experiments/run_representation.py --dataset bigvul $COMMON \
-      --modes lexical,kind,op_kind --backbones gat,gin \
-      --output experiments/results/backbone_bigvul.json > "$LOG/backbone.log" 2>&1
+  echo "=== RQ3: 3 corpora x 3 GNN backbones (10 matched folds per cell) ==="
+  python3 experiments/run_representation.py --dataset bigvul $COMMON \
+      --modes lexical,normalized,op,kind,op_kind --backbones gat,gin \
+      --output experiments/results/backbone_bigvul.json > "$LOG/backbone_bigvul.log" 2>&1
 
-  echo "=== RQ4: taxonomy granularity, same folds at each granularity ==="
-  # The fold assignment must match across granularities for the paired
-  # comparison in analyze_granularity.py to be meaningful; it verifies this
-  # rather than trusting it.
+  python3 experiments/run_representation.py --dataset diversevul $COMMON \
+      --modes lexical,normalized,op,kind,op_kind --backbones ggnn,gat,gin \
+      --output experiments/results/core_diversevul.json > "$LOG/core_diversevul.log" 2>&1
+
+  python3 experiments/run_representation.py --dataset primevul $COMMON \
+      --modes lexical,normalized,op,kind,op_kind --backbones ggnn,gat,gin \
+      --output experiments/results/core_primevul.json > "$LOG/core_primevul.log" 2>&1
+
+  echo "=== RQ4: taxonomy granularity (|T| in {8, 16, 32}, 10 matched folds) ==="
   for T in 16 32; do
-    python experiments/run_representation.py --dataset bigvul $COMMON \
-        --taxonomy_size $T --modes lexical,op_kind --backbones ggnn \
+    python3 experiments/run_representation.py --dataset bigvul $COMMON \
+        --taxonomy_size $T --modes op,op_kind --backbones ggnn \
         --output "experiments/results/taxonomy_t${T}.json" \
         > "$LOG/taxonomy_t${T}.log" 2>&1
   done
 fi
 
-echo "=== Analysis ==="
-python experiments/analyze_representation.py \
+echo "=== Statistical & information-theoretic analyses ==="
+python3 experiments/analyze_representation.py \
     experiments/results/core_bigvul.json \
-    experiments/results/core_diversevul.json \
     experiments/results/backbone_bigvul.json \
+    experiments/results/core_diversevul.json \
+    experiments/results/core_primevul.json \
     --n_boot 2000 --n_seeds 10 | tee "$LOG/analyze_representation.log"
-python experiments/analyze_granularity.py | tee "$LOG/analyze_granularity.log"
-python experiments/analyze_information.py | tee "$LOG/analyze_information.log"
 
-echo "=== Tables and figures ==="
-python experiments/emit_tables.py
-python experiments/check_manuscript.py
-python experiments/make_figures.py
+python3 experiments/analyze_granularity.py | tee "$LOG/analyze_granularity.log"
 
-echo "=== Manuscript ==="
-# Figures live in manuscript/figures but are referenced as figures/*.pdf from
-# manuscript/latex, so the parent directory has to be on the input path.
+if [ -d ".cache/datasets_v4" ] && { [ "$TABLES_ONLY" -eq 0 ] || [ ! -f experiments/results/information_analysis.json ]; }; then
+  python3 experiments/analyze_information.py \
+      --output experiments/results/information_analysis.json \
+      | tee "$LOG/analyze_information.log"
+fi
+
+echo "=== Emitting LaTeX tables, figures, and verifying manuscript ==="
+python3 experiments/emit_tables.py
+python3 experiments/make_figures.py
+python3 experiments/check_manuscript.py
+
+echo "=== Compiling manuscript PDF ==="
 ( cd manuscript/latex \
   && export TEXINPUTS="..:.:" \
   && pdflatex -interaction=nonstopmode -halt-on-error main.tex >/dev/null \

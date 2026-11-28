@@ -3,17 +3,21 @@
 
 \begin{table*}[t]
 \centering
-\caption{RQ4: taxonomy granularity, compared directly over matched folds.
-Intervals are 95\% cluster bootstrap over held-out projects; \emph{n.s.} marks
-an interval containing zero. Generated mechanically from result files.}
+\caption{RQ4: taxonomy granularity sensitivity ($\mathcal{T}_{16}$ and
+$\mathcal{T}_{32}$ vs $\mathcal{T}_8$) for both the standalone taxonomy
+($\phi_{|\mathcal{T}|}$) and the combined representation
+($\kappa + \phi_{|\mathcal{T}|}$) over identical matched project-level folds on
+BigVul (95\% cluster-bootstrap CIs over held-out projects).}
 \label{tab:rq4_granularity}
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{lrrll}
+\begin{tabular}{llrrll}
 \toprule
-Comparison & Folds & Finer AUC & $\Delta$AUC $[$95\% CI$]$ $p$ & $\Delta$AUPRC $[$95\% CI$]$ $p$ \\
+Representation & Granularity & Folds & Finer AUC & $\Delta$AUC $[$95\% CI$]$ $p$ & $\Delta$AUPRC $[$95\% CI$]$ $p$ \\
 \midrule
-$|\mathcal{T}| = 16$ vs $|\mathcal{T}| = 8$ & 5 & 0.675 & $-0.002$ $[-0.023, +0.026]$ 0.916\,n.s. & $+0.009$ $[-0.007, +0.028]$ 0.265\,n.s. \\
-$|\mathcal{T}| = 32$ vs $|\mathcal{T}| = 8$ & 1 & 0.670 & $-0.009$ $[-0.039, +0.061]$ 0.494\,n.s. & $+0.043$ $[-0.001, +0.234]$ 0.052\,n.s. \\
+$\phi_{|\mathcal{T}|}$ only & $|\mathcal{T}| = 16$ vs $8$ & 10 & 0.666 & $-0.005$ $[-0.051, +0.045]$ 0.754\,n.s. & $-0.005$ $[-0.028, +0.018]$ 0.592\,n.s. \\
+$\phi_{|\mathcal{T}|}$ only & $|\mathcal{T}| = 32$ vs $8$ & 10 & 0.673 & $+0.007$ $[-0.039, +0.050]$ 0.844\,n.s. & $-0.003$ $[-0.022, +0.015]$ 0.698\,n.s. \\
+$\kappa + \phi_{|\mathcal{T}|}$ & $|\mathcal{T}| = 16$ vs $8$ & 10 & 0.672 & $+0.003$ $[-0.018, +0.023]$ 0.734\,n.s. & $+0.000$ $[-0.020, +0.020]$ 0.936\,n.s. \\
+$\kappa + \phi_{|\mathcal{T}|}$ & $|\mathcal{T}| = 32$ vs $8$ & 10 & 0.671 & $+0.017$ $[-0.016, +0.055]$ 0.389\,n.s. & $+0.009$ $[-0.012, +0.028]$ 0.390\,n.s. \\
 \bottomrule
 \end{tabular}}
 \end{table*}

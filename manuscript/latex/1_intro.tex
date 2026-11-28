@@ -1,86 +1,120 @@
 \section{Introduction}
 
-Automated vulnerability detection has become a proving ground for graph
-learning: a function is parsed into a graph, a network is trained over it, and
-detection accuracy is reported. Progress is usually claimed architecturally ---
-a different message-passing scheme, an attention variant, a language-model
-hybrid. Yet replication studies keep reaching the same conclusion: whatever the
-architecture, performance collapses on projects the model has not
-seen~\cite{chakraborty2022deep, chakraborty2024realvul, ding2025primevul}.
+Graph-based deep learning has become a standard paradigm for source-code
+vulnerability detection: a function is parsed into an abstract syntax or code
+property graph, node features are embedded, messages are propagated across
+edges, and a graph-level classifier predicts whether the function is
+vulnerable~\cite{yamaguchi2014modeling, zhou2019devign, cheng2021deepwukong, li2021ivdetect}.
+Most methodological advances in this literature target the architecture or
+training objective --- gated recurrence, neighborhood attention, expressive
+multiset aggregation, or adversarial domain alignment~\cite{zhang2023cpvd, li2023vulgda, luo2025hagnn}.
+Yet independent replication studies consistently report that learned detectors
+degrade severely when evaluated on repositories unseen during
+training~\cite{chakraborty2022deep, croft2023data, chakraborty2024realvul, ding2025primevul}.
 
-This paper examines a factor that most of that work holds constant: what a
-node in the graph actually \emph{carries}. Nearly all graph-based detectors
-embed the node's lexical content --- an identifier, an API name, a literal.
-That vocabulary is a property of a codebase, not of a language. FFmpeg
-allocates with \texttt{av\_malloc}, GLib with \texttt{g\_malloc}, the Linux
-kernel with \texttt{kmalloc}. A model whose features come from one project's
-vocabulary faces largely out-of-vocabulary input on another. The mechanism it
-must learn --- an allocation whose size is computed, an indexed write, a
-missing bound --- is shared; the tokens denoting it are not.
+This paper investigates a foundational factor that architectural comparisons
+almost universally hold fixed: \emph{what information each program-graph node
+carries}. Standard GNN vulnerability pipelines initialize node states from
+surface lexical tokens --- variable identifiers, project-wrapped API names, and
+literals. Because naming conventions are repository-specific (\texttt{av\_malloc}
+in FFmpeg, \texttt{g\_malloc} in GLib, \texttt{OPENSSL\_malloc} in OpenSSL,
+\texttt{kmalloc} in Linux), a lexical vocabulary learned on training projects
+suffers high out-of-vocabulary rates and spurious project-identity correlations
+on held-out codebases. While sequence-based detectors sometimes apply Type-2
+identifier alpha-renaming (\texttt{VAR1}, \texttt{FUN1})~\cite{li2018vuldeepecker, li2022sysevr}
+or hand-crafted semantic taxonomies, no prior study has isolated the node
+representation under strict ceteris paribus control on program graphs, validated
+an engineered abstraction as a static analysis, and measured its exact
+information content relative to the parser's own grammar alphabet.
 
-We therefore compare node representations under strict control, holding graph
-topology, backbone, depth, hidden width, readout, optimiser and gradient
-budget fixed and varying only the node features. Two project-invariant
-alternatives to lexical tokens are considered:
+Holding graph topology, GNN message-passing operator, network depth, hidden
+width, readout, class weighting, and gradient budget identical across all
+conditions, we compare six node representations across three multi-project C/C++
+benchmarks --- BigVul~\cite{fan2020bigvul}, DiverseVul~\cite{chen2023diversevul},
+and PrimeVul~\cite{ding2025primevul} --- and three GNN backbones ---
+GGNN~\cite{li2016ggnn}, GAT~\cite{velickovic2018gat}, and GIN~\cite{xu2019gin}:
+(1) pure C lexical tokens fitted strictly per training fold, (2) per-function
+\texttt{VAR}/\texttt{FUN} alpha-renaming preserving standard C/POSIX APIs,
+(3) a hand-engineered semantic operation taxonomy $\phi_8$ built from API
+allow-lists and whole-component callee decomposition, (4) the parser's built-in
+grammar node-kind alphabet $\kappa$ (363 C grammar symbols, requiring zero
+human engineering), (5) a rank-9 linear bottleneck projection of $\kappa$
+matching the exact subspace rank of $\phi_8$, and (6) the additive combination
+$\kappa + \phi_8$.
 
+Our empirical campaign uncovers both a strong positive finding and a decisive,
+mechanistically explained negative finding:
 \begin{itemize}
-    \item an \textbf{engineered operation taxonomy} $\phi$, mapping nodes onto
-          eight operation types via API allow-lists, identifier-component
-          rules and syntax-directed cases --- the kind of abstraction such work
-          typically constructs; and
-    \item the \textbf{parser's own grammar node kinds} $\kappa$, an alphabet
-          fixed by the C grammar that requires no design effort whatsoever.
+    \item \textbf{Project-invariant grammar kinds transfer reliably across all
+          corpora and backbones.} Substituting free parser grammar kinds
+          $\kappa$ for lexical tokens yields statistically significant
+          cross-project ROC-AUC improvements in all \textbf{nine out of nine}
+          corpus $\times$ backbone cells ($+0.054$ to $+0.136$ pooled
+          $\Delta$AUC under 2{,}000-draw project-cluster bootstrap, winning 86
+          of 90 individual folds with $10/10$ seed stability). Removing lexical
+          tokens also cuts the performance spread among GGNN, GAT, and GIN
+          roughly in half, showing that much of the apparent gap between GNN
+          architectures is differential sensitivity to out-of-vocabulary surface
+          tokens. Moreover, $\kappa$ matches or exceeds \texttt{VAR}/\texttt{FUN}
+          alpha-renaming without needing identifier rules or per-fold
+          vocabularies, and its rank-9 bottleneck projection achieves $+0.086$
+          $\Delta$AUC ($p < 0.001$) on BigVul, ruling out embedding parameter
+          capacity as a confound.
+    \item \textbf{The hand-engineered operation taxonomy adds nothing beyond the
+          grammar.} Standalone $\phi_8$ is statistically inconclusive against
+          lexical tokens in five of six GGNN and GAT cells; adding $\phi_8$ to
+          $\kappa$ ($\kappa + \phi_8$) yields a slightly lower point estimate
+          than $\kappa$ alone in all nine cells; and refining the nested
+          taxonomy from $|\mathcal{T}| = 8$ to $16$ or $32$ operation classes
+          over 10 matched folds produces near-zero differences ($p \in [0.389,
+          0.844]$).
 \end{itemize}
 
-The result was not the one we set out to demonstrate. Abandoning lexical
-features helps substantially and consistently --- every one of eight
-comparisons across two corpora and three message-passing schemes is positive,
-with effects of $+0.049$ to $+0.106$ AUC and seven of eight intervals
-excluding zero --- and the three architectures differ by roughly a third as
-much under a fixed representation as the representations differ under a fixed
-architecture. But the engineered taxonomy is not what produces this. On its own
-it is statistically indistinguishable from lexical features
-($p \approx 0.9$); the grammar kinds carry the effect, and adding the taxonomy
-to them yields no consistent gain.
+Rather than leaving these null outcomes as unexplained anomalies, we prove why
+they occur via an exact two-directional information-theoretic analysis across
+all four corpora ($31{,}004$ deduplicated functions, $3.48$ million AST nodes).
+Conditional entropy in the forward direction is near zero,
+$H(\phi_8 \mid \kappa) \in [0.054, 0.061]$ bits: $\phi_8$ is deterministically
+predictable from the parser's grammar kind alone for $97.6\%$--$98.4\%$ of AST
+nodes ($95.9\%$--$96.3\%$ redundant), leaving residual signal solely at binary
+operators and recognized memory calls. Conversely, conditional entropy in the
+reverse direction is large, $H(\kappa \mid \phi_8) \in [2.981, 3.095]$ bits:
+collapsing 363 grammar symbols into nine operation classes discards
+$67.4\%$--$68.8\%$ of $\kappa$'s syntactic information, explaining why
+standalone $\phi_8$ underperforms $\kappa$.
 
-We then explain the null result rather than merely reporting it. Measuring the
-information the taxonomy carries relative to the grammar alphabet shows
-$H(\phi \mid \kappa) = 0.06$ bits: $\phi$ is predictable from the node kind
-alone for $98.2\%$ of nodes, because most of its rules are syntax-directed and
-therefore already determined by the parser. Its residual contribution is
-confined to two places --- which callee a call expression names, and which
-operator a binary expression uses. An abstraction that is $96\%$ redundant
-with a free alternative cannot be expected to add much, and does not.
+Finally, we evaluate $\phi$ directly \emph{as a static analysis} against 212
+stratified, manually annotated callee identifiers from Devign ($0.976$
+call-site-weighted accuracy, $0.976$ macro precision, $0.938$ macro recall).
+That audit uncovered three concrete defects --- substring matching that
+misclassified kernel writes (\texttt{\_\_put\_user}, \texttt{skb\_put}) as
+deallocations, stream output (\texttt{printf}, \texttt{fprintf}, 655 call sites)
+conflated with buffer formatters, and SIMD lane operations captured by naive
+copy rules --- all completely invisible to downstream GNN metrics.
 
-Separately, we evaluate $\phi$ \emph{as a static analysis}, annotating 212
-call sites and reporting per-class precision and recall. Abstractions of this
-kind are routinely introduced as preprocessing and never validated. That
-exercise was not ceremonial: it found that substring-based recognition of
-wrapped allocators labels \texttt{\_\_put\_user} and \texttt{skb\_put}, both
-writes, as release operations; that classifying \texttt{printf} and
-\texttt{fprintf} as buffer-writing formatters counts 655 stream-I/O sites in
-one corpus as memory operations; and that a permissive copy rule captures SIMD
-lane extraction. All three are invisible to downstream accuracy.
-
-Our contributions are:
-
-\begin{itemize}
-    \item \textbf{A controlled comparison of node representations}, with every
-          other factor held fixed, across two corpora and three
-          message-passing schemes (Sections~\ref{sec:rq_representation}
-          and~\ref{sec:rq_generality}).
-    \item \textbf{The finding that grammar node kinds suffice}, outperforming
-          both lexical features and an engineered semantic taxonomy, at zero
-          design cost.
-    \item \textbf{An information-theoretic explanation} of why the engineered
-          taxonomy adds nothing, and a diagnostic other work can reuse before
-          crediting an abstraction with an effect (Section~\ref{sec:rq_why}).
-    \item \textbf{Validation of the abstraction as an analysis}, with per-class
-          precision and recall and the defects it uncovered
-          (Section~\ref{sec:rq_analysis}).
-\end{itemize}
-
-We report the negative result at the same length as the positive one, because
-the engineered taxonomy is what we built first and expected to work, and
-because the redundancy diagnostic that explains its failure is cheap enough
-that any similar paper could run it.
+In summary, this paper makes four contributions to empirical software
+engineering and vulnerability detection:
+\begin{enumerate}
+    \item \textbf{Controlled multi-corpus, multi-backbone representation study}
+          (Sections~\ref{sec:rq_representation} and~\ref{sec:rq_generality}): a
+          leakage-free 500-model evaluation across BigVul, DiverseVul, and
+          PrimeVul demonstrating that parser grammar kinds consistently
+          outperform lexical tokens and match or beat \texttt{VAR}/\texttt{FUN}
+          normalization and rank-matched controls at zero engineering cost.
+    \item \textbf{Exact bidirectional entropy diagnostic}
+          (Section~\ref{sec:rq_why}): a model-free, CPU-instantaneous audit
+          ($H(\phi \mid \kappa)$ and $H(\kappa \mid \phi)$) that explains both
+          additive and standalone taxonomy failures and generalizes to any
+          proposed parse-tree abstraction.
+    \item \textbf{Controlled granularity ablation}
+          (Section~\ref{sec:rq_negative}): a 10-fold evaluation over nested
+          surjections ($\mathcal{T}_{32} \to \mathcal{T}_{16} \to
+          \mathcal{T}_8$) showing that subdividing rare memory-API nodes
+          ($0.30\%$ of AST nodes) cannot move graph-level metrics.
+    \item \textbf{Static-analysis validation of preprocessing rules and benchmark
+          hygiene} (Sections~\ref{sec:protocol} and~\ref{sec:rq_analysis}):
+          per-class precision/recall auditing on 212 callees alongside fixes for
+          three benchmark confounds (internal-node grammar leakage, iterative
+          mega-project fold dominance, and an inverted label field in a public
+          PrimeVul mirror).
+\end{enumerate}

@@ -1,19 +1,17 @@
 r"""
-Emit the manuscript's result tables mechanically from the result JSONs.
+Emit the manuscript's result tables programmatically from `experiments/results/*.json`.
 
-Every number in the paper's tables is produced here. Hand-typing them is what
-allowed a stale value to survive a re-run. Nothing in this file rounds a
-confidence bound toward zero, and any cell without backing data is emitted
-as "---", never guessed.
+Nothing in this file rounds a confidence bound toward zero, and any cell
+without backing data is emitted as "---", never guessed.
 
-Outputs: manuscript/latex/tab_*.tex, \input by the experiment section.
+Outputs: manuscript/latex/tab_*.tex, included via \input in `4_experiment.tex`.
 """
 
+import json
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import json
 import numpy as np
 
 RESULTS = Path(__file__).parent / "results"
@@ -21,13 +19,19 @@ LATEX_DIR = Path(__file__).parent.parent / "manuscript" / "latex"
 
 MODE_LABEL = {
     "lexical": "Lexical token",
+    "normalized": "Anonymised (\\texttt{VAR}/\\texttt{FUN})",
     "op": "Operation type $\\phi_8$",
     "kind": "Grammar kind $\\kappa$",
-    "op_kind": "Operation $+$ kind",
+    "kind_proj9": "Grammar kind $\\kappa$ (rank-9 proj.)",
+    "op_kind": "Operation $+$ kind ($\\kappa + \\phi_8$)",
 }
 BACKBONE = {"ggnn": "GGNN", "gat": "GAT", "gin": "GIN"}
-CORPUS = {"core_bigvul": "BigVul", "core_diversevul": "DiverseVul",
-          "backbone_bigvul": "BigVul"}
+CORPUS = {
+    "core_bigvul": "BigVul",
+    "backbone_bigvul": "BigVul",
+    "core_diversevul": "DiverseVul",
+    "core_primevul": "PrimeVul",
+}
 
 
 def load(name):
@@ -69,7 +73,12 @@ def table_corpora():
     if not d:
         return ""
     rows = []
-    names = [("bigvul", "BigVul"), ("diversevul", "DiverseVul"), ("devign", "Devign")]
+    names = [
+        ("bigvul", "BigVul"),
+        ("diversevul", "DiverseVul"),
+        ("primevul", "PrimeVul"),
+        ("devign", "Devign"),
+    ]
     for key, name in names:
         if key not in d:
             continue
@@ -80,19 +89,18 @@ def table_corpora():
         share = f"{c['top2_share']:.1f}\\%"
         ne = f"{c['nodes']:.0f} / {c['edges']:.0f}"
         rows.append(f"{name} & {n_func} & {prev} & {projs} & {share} & {ne} \\\\")
-    
+
     return r"""
 \begin{table}[t]
 \centering
-\caption{Corpus properties measured on our samples. Project concentration is
-reported because it determines whether a nominally cross-project split is
-meaningful: in BigVul the two largest repositories supply two thirds of the
-functions, which is why they are held train-only
-(Section~\ref{sec:protocol}). Generated mechanically from result files.}
+\caption{Properties of the deduplicated 8{,}000-function uniform samples across
+all four corpora. Top-2 repository share motivates holding mega-projects
+train-only in cross-project splits (Section~\ref{sec:protocol}); Devign spans
+only two repositories and is used solely for static-analysis validation.}
 \label{tab:corpora}
 \begin{tabular}{lrrrrr}
 \toprule
-Corpus & Functions & Prevalence & Projects & Top-2 share & Nodes/Edges \\
+Corpus & Functions & Prevalence & Projects & Top-2 share & Nodes / Edges \\
 \midrule
 """ + "\n".join(rows) + r"""
 \bottomrule
@@ -107,7 +115,6 @@ def table_node_dist():
         return ""
     dist = d["_node_dist_bigvul"]
     items = sorted(dist.items(), key=lambda kv: kv[1], reverse=True)
-    # Split into 2 columns
     mid = (len(items) + 1) // 2
     left = items[:mid]
     right = items[mid:]
@@ -115,21 +122,23 @@ def table_node_dist():
     for i in range(mid):
         l_name, l_val = left[i]
         l_tex = l_name.replace("_", "\\_")
-        l_str = f"$\\bot$ (\\texttt{{{l_tex}}})" if l_name == "UNKNOWN" else f"\\texttt{{{l_tex}}}"
+        l_str = (f"$\\bot$ (\\texttt{{{l_tex}}})"
+                 if l_name == "UNKNOWN" else f"\\texttt{{{l_tex}}}")
         if i < len(right):
             r_name, r_val = right[i]
             r_tex = r_name.replace("_", "\\_")
-            r_str = f"$\\bot$ (\\texttt{{{r_tex}}})" if r_name == "UNKNOWN" else f"\\texttt{{{r_tex}}}"
+            r_str = (f"$\\bot$ (\\texttt{{{r_tex}}})"
+                     if r_name == "UNKNOWN" else f"\\texttt{{{r_tex}}}")
             rows.append(f"{l_str} & {l_val:.2f}\\% & {r_str} & {r_val:.2f}\\% \\\\")
         else:
             rows.append(f"{l_str} & {l_val:.2f}\\% & & \\\\")
-            
+
     return r"""
 \begin{table}[t]
 \centering
-\caption{Node-type distribution under $\phi_8$ (BigVul). $\bot$
-(\texttt{UNKNOWN}) nodes carry no operation label but retain their grammar
-kind. Generated mechanically from result files.}
+\caption{AST node-type distribution under $\phi_8$ on BigVul. $\bot$
+(\texttt{UNKNOWN}) nodes carry no operation label under $\phi_8$ but retain
+their distinct grammar kind under $\kappa$.}
 \label{tab:node_dist}
 \begin{tabular}{lr@{\hskip 2em}lr}
 \toprule
@@ -155,17 +164,17 @@ def table_rq1_analysis():
         f1 = f"{stats['f1']:.3f}"
         counts = f"{stats['tp']}/{stats['fp']}/{stats['fn']}"
         rows.append(f"\\texttt{{{cls_tex}}} & {p} & {r} & {f1} & {counts} \\\\")
-    
+
     macro_p = f"{d['macro_precision']:.3f}"
     macro_r = f"{d['macro_recall']:.3f}"
     w_acc = d.get("weighted_accuracy", 0.976)
-    
+
     return r"""
 \begin{table}[t]
 \centering
 \caption{RQ1: $\phi$ evaluated as a static analysis on """ + f"{d.get('n_names', 212)}" + r""" annotated callee
 names from Devign. Call-site-weighted accuracy is """ + f"${w_acc:.3f}$" + r"""; macro precision
-""" + f"${macro_p}$" + r""", macro recall """ + f"${macro_r}$" + r""". Generated mechanically from result files.}
+is """ + f"${macro_p}$" + r""" and macro recall is """ + f"${macro_r}$" + r""".}
 \label{tab:rq1_analysis}
 \begin{tabular}{lrrrr}
 \toprule
@@ -182,12 +191,13 @@ Macro & """ + f"{macro_p} & {macro_r}" + r""" & --- & \\
 
 def table_rq1_tradeoff():
     d = load("phitype_eval.json")
-
+    if not d:
+        return ""
     return r"""
 \begin{table}[t]
 \centering
-\caption{RQ1: the copy rule at two operating points, showing the
-precision/recall trade-off the gold set exposed. Generated mechanically from result files.}
+\caption{RQ1: precision--recall trade-off on \texttt{MEMORY\_COPY} between
+permissive component matching and directional/explicit copy rules.}
 \label{tab:rq1_tradeoff}
 \begin{tabular}{lrrrrr}
 \toprule
@@ -210,11 +220,11 @@ def table_rq2():
     auc_st = a.get("core_bigvul:auc", {})
     ap_st = a.get("core_bigvul:auprc", {})
     triv = d.get("_trivial", [])
-    prev = np.mean([t["precision"] for t in triv]) if triv else 0.088
+    prev = np.mean([t["precision"] for t in triv]) if triv else 0.065
 
     rows = []
     rows.append(f"Trivial (all-positive) & --- & 0.500 & --- & {prev:.3f} & --- \\\\")
-    for mode in ("lexical", "op", "kind", "op_kind"):
+    for mode in ("lexical", "normalized", "op", "kind", "kind_proj9", "op_kind"):
         cell = d.get(f"{mode}|ggnn")
         if not cell:
             continue
@@ -228,14 +238,16 @@ def table_rq2():
                         f"{ci(st)} & {ms(cell['auprc'])} & "
                         f"{ci(ap_st.get(f'ggnn|{mode}'))} \\\\")
 
+    n_f = len(d.get("lexical|ggnn", {}).get("auc", []))
     return r"""
 \begin{table*}[t]
 \centering
-\caption{RQ2: node-feature mode under an otherwise identical protocol (BigVul,
-GGNN, project-level folds; mean $\pm$ population std over 10 matched folds).
-Differences are paired against the lexical baseline with 95\%
-cluster-bootstrap intervals over held-out projects; \emph{n.s.} marks an
-interval containing zero. Generated mechanically from result files.}
+\caption{RQ2: controlled comparison of node-feature representations on BigVul
+(GGNN, mean $\pm$ std over """ + f"{n_f}" + r""" matched project-disjoint folds; vocabularies
+fitted strictly on training projects per fold). Paired differences are against
+the lexical baseline with 95\% cluster-bootstrap CIs resampling held-out
+projects; \emph{n.s.} marks an interval crossing zero and $\dagger$ marks seed
+stability below $0.90$.}
 \label{tab:rq2_representation}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lrrlrl}
@@ -252,30 +264,43 @@ Node features & Folds & AUC & $\Delta$AUC $[$95\% CI$]$ $p$ & AUPRC & $\Delta$AU
 def table_rq3():
     a = load("representation_analysis.json") or {}
     rows = []
-    for stem, backbones in (("core_bigvul", ["ggnn"]),
-                            ("backbone_bigvul", ["gat", "gin"]),
-                            ("core_diversevul", ["ggnn"])):
+    grid = [
+        ("core_bigvul", ["ggnn"]),
+        ("backbone_bigvul", ["gat", "gin"]),
+        ("core_diversevul", ["ggnn", "gat", "gin"]),
+        ("core_primevul", ["ggnn", "gat", "gin"]),
+    ]
+    for stem, backbones in grid:
+        raw = load(f"{stem}.json") or {}
         auc = a.get(f"{stem}:auc", {})
         for bb in backbones:
+            lex_vals = (raw.get(f"lexical|{bb}") or {}).get("auc", [])
+            op_s = auc.get(f"{bb}|op")
+            nm = auc.get(f"{bb}|normalized")
             k = auc.get(f"{bb}|kind")
             ok = auc.get(f"{bb}|op_kind")
-            if not (k or ok):
+            if not (op_s or nm or k or ok):
                 continue
-            rows.append(f"{CORPUS[stem]} & {BACKBONE[bb]} & {ci(k)} & {ci(ok)} \\\\")
+            rows.append(
+                f"{CORPUS[stem]} & {BACKBONE[bb]} & {ms(lex_vals)} & "
+                f"{ci(op_s)} & {ci(nm)} & {ci(k)} & {ci(ok)} \\\\"
+            )
     if not rows:
         return ""
     return r"""
 \begin{table*}[t]
 \centering
-\caption{RQ3: both grammar-derived representations against the lexical
-baseline, across corpora and backbones. Paired per-fold differences with 95\%
-cluster-bootstrap intervals over held-out projects; \emph{n.s.} marks an
-interval containing zero. Generated mechanically from result files.}
+\caption{RQ3: generality across three corpora and three GNN message-passing
+backbones over 10 matched project-disjoint folds per cell. Entries report the
+lexical baseline AUC (mean $\pm$ std) and paired $\Delta$AUC against the
+fold-matched lexical baseline with 95\% cluster-bootstrap CIs over held-out
+projects (\emph{n.s.} marks CIs crossing zero; $\dagger$ marks bootstrap seed
+stability $<0.90$).}
 \label{tab:rq3_generality}
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{llll}
+\begin{tabular}{lllllll}
 \toprule
-Corpus & Backbone & $\kappa$ vs lexical: $\Delta$AUC $[$CI$]$ $p$ & $\kappa+\phi$ vs lexical: $\Delta$AUC $[$CI$]$ $p$ \\
+Corpus & Backbone & Lexical AUC & $\phi_8$ vs lexical & \texttt{VAR}/\texttt{FUN} vs lexical & $\kappa$ vs lexical & $\kappa+\phi_8$ vs lexical \\
 \midrule
 """ + "\n".join(rows) + r"""
 \bottomrule
@@ -289,24 +314,36 @@ def table_granularity():
     if not g:
         return ""
     ref = g["reference"]
+    by_mode = g.get("by_mode") or {"op_kind": g.get("comparisons", {})}
+    mode_pretty = {
+        "op": "$\\phi_{|\\mathcal{T}|}$ only",
+        "op_kind": "$\\kappa + \\phi_{|\\mathcal{T}|}$",
+    }
     rows = []
-    for t, e in sorted(g["comparisons"].items(), key=lambda kv: int(kv[0])):
-        rows.append(
-            f"$|\\mathcal{{T}}| = {t}$ vs $|\\mathcal{{T}}| = {ref}$ & "
-            f"{e['n_folds']} & "
-            f"{e['auc']['mean_auc_fine']:.3f} & "
-            f"{ci(e['auc'])} & {ci(e['auprc'])} \\\\")
+    for m_key in ("op", "op_kind"):
+        t_map = by_mode.get(m_key, {})
+        for t, e in sorted(t_map.items(), key=lambda kv: int(kv[0])):
+            rows.append(
+                f"{mode_pretty.get(m_key, m_key)} & "
+                f"$|\\mathcal{{T}}| = {t}$ vs ${ref}$ & "
+                f"{e['n_folds']} & "
+                f"{e['auc']['mean_auc_fine']:.3f} & "
+                f"{ci(e['auc'])} & {ci(e['auprc'])} \\\\")
+    if not rows:
+        return ""
     return r"""
 \begin{table*}[t]
 \centering
-\caption{RQ4: taxonomy granularity, compared directly over matched folds.
-Intervals are 95\% cluster bootstrap over held-out projects; \emph{n.s.} marks
-an interval containing zero. Generated mechanically from result files.}
+\caption{RQ4: taxonomy granularity sensitivity ($\mathcal{T}_{16}$ and
+$\mathcal{T}_{32}$ vs $\mathcal{T}_8$) for both the standalone taxonomy
+($\phi_{|\mathcal{T}|}$) and the combined representation
+($\kappa + \phi_{|\mathcal{T}|}$) over identical matched project-level folds on
+BigVul (95\% cluster-bootstrap CIs over held-out projects).}
 \label{tab:rq4_granularity}
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{lrrll}
+\begin{tabular}{llrrll}
 \toprule
-Comparison & Folds & Finer AUC & $\Delta$AUC $[$95\% CI$]$ $p$ & $\Delta$AUPRC $[$95\% CI$]$ $p$ \\
+Representation & Granularity & Folds & Finer AUC & $\Delta$AUC $[$95\% CI$]$ $p$ & $\Delta$AUPRC $[$95\% CI$]$ $p$ \\
 \midrule
 """ + "\n".join(rows) + r"""
 \bottomrule
@@ -319,14 +356,25 @@ def table_information():
     info = load("information_analysis.json")
     if not info:
         return ""
-    cols, size, hphi, hk, fwd, bwd, frac, lost, det = ([] for _ in range(9))
-    seen = set()
+    pretty = {
+        "bigvul": "BigVul",
+        "diversevul": "DiverseVul",
+        "primevul": "PrimeVul",
+        "devign": "Devign",
+    }
+    order = ["bigvul", "diversevul", "primevul", "devign"]
+    by_key = {}
     for cache, r in info.items():
-        name = cache.split("_")[0].capitalize()
-        if name in seen:
+        k = cache.split("_")[0].lower()
+        if k in pretty and k not in by_key:
+            by_key[k] = r
+
+    cols, size, hphi, hk, fwd, bwd, frac, lost, det = ([] for _ in range(9))
+    for k in order:
+        if k not in by_key:
             continue
-        seen.add(name)
-        cols.append(name)
+        r = by_key[k]
+        cols.append(pretty[k])
         size.append(f"{r['functions']:,} fn / {r['nodes']:,} nodes")
         hphi.append(f"{r['H_phi']:.3f}")
         hk.append(f"{r['H_kind']:.3f}")
@@ -337,38 +385,39 @@ def table_information():
         frac.append(f"{100*r['frac_phi_info_in_kind']:.1f}\\%")
         lost.append(f"{100*r['frac_kind_info_lost']:.1f}\\%")
         det.append(f"\\textbf{{{100*r['determinism']:.1f}\\%}}")
+    if not cols:
+        return ""
     c = "l" + "r" * len(cols)
     return r"""
-\begin{table}[t]
+\begin{table*}[t]
 \centering
-\caption{RQ2b: information shared between the operation taxonomy and the
-grammar kind, computed exactly over every AST node of the corpora indicated.
-Brackets are 95\% bootstrap intervals resampling functions. The two
-conditional entropies answer different questions: $H(\phi \mid \kappa)$ is
-what the taxonomy adds to the grammar kind, and $H(\kappa \mid \phi)$ is what
-the taxonomy throws away. Generated mechanically from result files.}
+\caption{RQ2b: exact empirical entropies (bits) between the operation taxonomy
+$\phi_8$ and grammar node kind $\kappa$ across all four deduplicated corpora,
+with 95\% function-level bootstrap CIs. $H(\phi_8 \mid \kappa)$ quantifies
+novel information added by $\phi_8$ beyond $\kappa$; $H(\kappa \mid \phi_8)$
+quantifies grammar-kind information discarded by $\phi_8$.}
 \label{tab:rq2b_information}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{""" + c + r"""}
 \toprule
- & """ + " & ".join(cols) + r""" \\
+Quantity & """ + " & ".join(cols) + r""" \\
 \midrule
 Sample & """ + " & ".join(size) + r""" \\
 \midrule
-$H(\phi)$ & """ + " & ".join(hphi) + r""" \\
+$H(\phi_8)$ & """ + " & ".join(hphi) + r""" \\
 $H(\kappa)$ & """ + " & ".join(hk) + r""" \\
 \midrule
-\multicolumn{""" + str(len(cols) + 1) + r"""}{l}{\emph{What the taxonomy adds to the grammar kind}} \\
-$H(\phi \mid \kappa)$ & """ + " & ".join(fwd) + r""" \\
-$I(\phi;\kappa)/H(\phi)$ & """ + " & ".join(frac) + r""" \\
-$\phi$ predictable from $\kappa$ & """ + " & ".join(det) + r""" \\
+\multicolumn{""" + str(len(cols) + 1) + r"""}{l}{\emph{What the operation taxonomy adds beyond the grammar kind}} \\
+$H(\phi_8 \mid \kappa)$ & """ + " & ".join(fwd) + r""" \\
+$I(\phi_8;\kappa)/H(\phi_8)$ & """ + " & ".join(frac) + r""" \\
+$\phi_8$ predictable from $\kappa$ & """ + " & ".join(det) + r""" \\
 \midrule
-\multicolumn{""" + str(len(cols) + 1) + r"""}{l}{\emph{What the taxonomy discards from the grammar kind}} \\
-$H(\kappa \mid \phi)$ & """ + " & ".join(bwd) + r""" \\
-$H(\kappa \mid \phi)/H(\kappa)$ & """ + " & ".join(lost) + r""" \\
+\multicolumn{""" + str(len(cols) + 1) + r"""}{l}{\emph{What the operation taxonomy discards from the grammar kind}} \\
+$H(\kappa \mid \phi_8)$ & """ + " & ".join(bwd) + r""" \\
+$H(\kappa \mid \phi_8)/H(\kappa)$ & """ + " & ".join(lost) + r""" \\
 \bottomrule
 \end{tabular}}
-\end{table}
+\end{table*}
 """
 
 

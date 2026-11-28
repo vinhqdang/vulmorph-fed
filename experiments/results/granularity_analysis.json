@@ -1,0 +1,337 @@
+{
+  "reference": 8,
+  "comparisons": {
+    "16": {
+      "n_folds": 10,
+      "folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "label": "Operation $+$ kind ($\\kappa + \\phi_{|\\mathcal{T}|}$)",
+      "auc": {
+        "per_fold_mean": -0.0018097587672095017,
+        "wins": 5,
+        "diff": 0.003471732590660137,
+        "lo": -0.017576529437545046,
+        "hi": 0.023472894219174693,
+        "p_two_sided": 0.734,
+        "n_clusters": 472,
+        "n_boot": 2000,
+        "seed_stability": 0.0,
+        "verdict": "INCONCLUSIVE (CI crosses 0)",
+        "mean_auc_fine": 0.6722937582084153,
+        "mean_auc_coarse": 0.6741035169756247
+      },
+      "auprc": {
+        "per_fold_mean": -0.012246491744302562,
+        "wins": 4,
+        "diff": 0.00030541732742070393,
+        "lo": -0.020254868899895345,
+        "hi": 0.02020617749645427,
+        "p_two_sided": 0.936,
+        "n_clusters": 472,
+        "n_boot": 2000,
+        "seed_stability": 0.0,
+        "verdict": "INCONCLUSIVE (CI crosses 0)",
+        "mean_auprc_fine": 0.12496836413170623,
+        "mean_auprc_coarse": 0.13721485587600876
+      }
+    },
+    "32": {
+      "n_folds": 10,
+      "folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "label": "Operation $+$ kind ($\\kappa + \\phi_{|\\mathcal{T}|}$)",
+      "auc": {
+        "per_fold_mean": -0.0034057442437824383,
+        "wins": 5,
+        "diff": 0.01716844109144755,
+        "lo": -0.015510926951348217,
+        "hi": 0.05475328494293051,
+        "p_two_sided": 0.389,
+        "n_clusters": 472,
+        "n_boot": 2000,
+        "seed_stability": 0.0,
+        "verdict": "INCONCLUSIVE (CI crosses 0)",
+        "mean_auc_fine": 0.6706977727318423,
+        "mean_auc_coarse": 0.6741035169756247
+      },
+      "auprc": {
+        "per_fold_mean": -0.0025662588042662192,
+        "wins": 6,
+        "diff": 0.009173903164777536,
+        "lo": -0.011750190073014156,
+        "hi": 0.027771740335884147,
+        "p_two_sided": 0.39,
+        "n_clusters": 472,
+        "n_boot": 2000,
+        "seed_stability": 0.0,
+        "verdict": "INCONCLUSIVE (CI crosses 0)",
+        "mean_auprc_fine": 0.13464859707174254,
+        "mean_auprc_coarse": 0.13721485587600876
+      }
+    }
+  },
+  "by_mode": {
+    "op": {
+      "16": {
+        "n_folds": 10,
+        "folds": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "label": "Operation only ($\\phi_{|\\mathcal{T}|}$)",
+        "auc": {
+          "per_fold_mean": -0.010693641976965906,
+          "wins": 3,
+          "diff": -0.004782721098028131,
+          "lo": -0.0512539798954615,
+          "hi": 0.04499643566830308,
+          "p_two_sided": 0.754,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auc_fine": 0.6662591258594446,
+          "mean_auc_coarse": 0.6769527678364105
+        },
+        "auprc": {
+          "per_fold_mean": 0.0016420375736072273,
+          "wins": 7,
+          "diff": -0.004626019446037272,
+          "lo": -0.027862146526448122,
+          "hi": 0.018290569161569334,
+          "p_two_sided": 0.592,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auprc_fine": 0.12258509556717552,
+          "mean_auprc_coarse": 0.1209430579935683
+        }
+      },
+      "32": {
+        "n_folds": 10,
+        "folds": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "label": "Operation only ($\\phi_{|\\mathcal{T}|}$)",
+        "auc": {
+          "per_fold_mean": -0.004133916589312714,
+          "wins": 4,
+          "diff": 0.007473736163012057,
+          "lo": -0.03854704472029634,
+          "hi": 0.04998239120446874,
+          "p_two_sided": 0.844,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auc_fine": 0.6728188512470978,
+          "mean_auc_coarse": 0.6769527678364105
+        },
+        "auprc": {
+          "per_fold_mean": 0.005171130822172118,
+          "wins": 5,
+          "diff": -0.0025397092195581505,
+          "lo": -0.022441882045387412,
+          "hi": 0.015472950679457727,
+          "p_two_sided": 0.698,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auprc_fine": 0.1261141888157404,
+          "mean_auprc_coarse": 0.1209430579935683
+        }
+      }
+    },
+    "op_kind": {
+      "16": {
+        "n_folds": 10,
+        "folds": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "label": "Operation $+$ kind ($\\kappa + \\phi_{|\\mathcal{T}|}$)",
+        "auc": {
+          "per_fold_mean": -0.0018097587672095017,
+          "wins": 5,
+          "diff": 0.003471732590660137,
+          "lo": -0.017576529437545046,
+          "hi": 0.023472894219174693,
+          "p_two_sided": 0.734,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auc_fine": 0.6722937582084153,
+          "mean_auc_coarse": 0.6741035169756247
+        },
+        "auprc": {
+          "per_fold_mean": -0.012246491744302562,
+          "wins": 4,
+          "diff": 0.00030541732742070393,
+          "lo": -0.020254868899895345,
+          "hi": 0.02020617749645427,
+          "p_two_sided": 0.936,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auprc_fine": 0.12496836413170623,
+          "mean_auprc_coarse": 0.13721485587600876
+        }
+      },
+      "32": {
+        "n_folds": 10,
+        "folds": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "label": "Operation $+$ kind ($\\kappa + \\phi_{|\\mathcal{T}|}$)",
+        "auc": {
+          "per_fold_mean": -0.0034057442437824383,
+          "wins": 5,
+          "diff": 0.01716844109144755,
+          "lo": -0.015510926951348217,
+          "hi": 0.05475328494293051,
+          "p_two_sided": 0.389,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auc_fine": 0.6706977727318423,
+          "mean_auc_coarse": 0.6741035169756247
+        },
+        "auprc": {
+          "per_fold_mean": -0.0025662588042662192,
+          "wins": 6,
+          "diff": 0.009173903164777536,
+          "lo": -0.011750190073014156,
+          "hi": 0.027771740335884147,
+          "p_two_sided": 0.39,
+          "n_clusters": 472,
+          "n_boot": 2000,
+          "seed_stability": 0.0,
+          "verdict": "INCONCLUSIVE (CI crosses 0)",
+          "mean_auprc_fine": 0.13464859707174254,
+          "mean_auprc_coarse": 0.13721485587600876
+        }
+      }
+    }
+  },
+  "fold_check": {
+    "op_16_vs_8": {
+      "common_folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "mismatched_folds": []
+    },
+    "op_32_vs_8": {
+      "common_folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "mismatched_folds": []
+    },
+    "op_kind_16_vs_8": {
+      "common_folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "mismatched_folds": []
+    },
+    "op_kind_32_vs_8": {
+      "common_folds": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "mismatched_folds": []
+    }
+  }
+}

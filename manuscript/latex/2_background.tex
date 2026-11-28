@@ -1,100 +1,101 @@
 \section{Background and Related Work}
 \label{sec:background}
 
-\subsection{Code Representations for Learned Detectors}
-Learned vulnerability detection has moved through three representations. Early
-sequence models treated a function as a token stream: VulDeePecker's code
-gadgets~\cite{li2018vuldeepecker} and SySeVR's syntax- and semantics-based
-candidates~\cite{li2022sysevr} sliced programs into data-dependent token
-sequences for recurrent classifiers. The Code Property Graph
-(CPG)~\cite{yamaguchi2014modeling}, unifying abstract syntax, control flow and
-data dependence in one structure, then made graph learning natural, and
-Devign~\cite{zhou2019devign} established the template still in use: parse to a
-graph, embed node text, propagate, pool, classify. Later work varied the
-graph or the propagation --- inter-procedural slices in
-DeepWukong~\cite{cheng2021deepwukong}, feature-attention over program
-dependence in IVDetect~\cite{li2021ivdetect}, heterogeneous attention
-in~\cite{luo2025hagnn}. A third line embeds code with pre-trained language
-models, either alone as in LineVul~\cite{fu2022linevul} or fused with a graph
-channel~\cite{hin2022linevd, sun2024vullmgnns}.
+\subsection{Code Representations for Learned Vulnerability Detectors}
+Deep learning for software vulnerability detection has progressed through three
+broad families of program representations~\cite{shereen2024sok, shimmi2025ai}.
+Early sequence- and slice-based detectors treated source code as flat or
+dependency-sliced token streams: VulDeePecker~\cite{li2018vuldeepecker} and
+SySeVR~\cite{li2022sysevr} extracted library/API and syntax-directed code
+gadgets for recurrent classifiers, while VulCNN~\cite{wu2022vulcnn} encoded
+program slices into degree-weighted image channels and ASTNN~\cite{zhang2019astnn}
+decomposed abstract syntax trees (ASTs) into statement subtrees. Following the
+introduction of the Code Property Graph (CPG)~\cite{yamaguchi2014modeling},
+which unifies syntax, control flow, and data dependence, Devign~\cite{zhou2019devign}
+established the canonical graph neural network (GNN) pipeline: parse a function
+into a program graph, embed node text, propagate messages across edges, pool
+node states, and classify. Subsequent GNN detectors varied either the graph
+construction or the propagation operator --- interprocedural program slices in
+DeepWukong~\cite{cheng2021deepwukong}, multi-channel feature attention in
+IVDetect~\cite{li2021ivdetect}, and heterogeneous relation attention in
+HAGNN~\cite{luo2025hagnn} --- built upon standard message-passing backbones
+such as Gated Graph Neural Networks (GGNN)~\cite{li2016ggnn}, Graph Attention
+Networks (GAT)~\cite{velickovic2018gat}, and Graph Isomorphism Networks
+(GIN)~\cite{xu2019gin}. A third line of work applies pre-trained code language
+models or LLM agents either standalone~\cite{fu2022linevul, weissberg2026codemetrics, widyasari2026vultrial}
+or fused with graph structure~\cite{hin2022linevd, sun2024vullmgnns, lekssays2025llmxcpg}.
 
-What is largely invariant across this progression is the node feature: some
-embedding of the node's lexical content. Our work isolates that choice. We
-hold the graph, the propagation scheme and the training protocol fixed and
-vary only what a node carries, which --- to our knowledge --- prior work does
-not do as a controlled comparison.
+Across these graph-based detectors, one design choice has remained largely
+unexamined: \emph{what each graph node carries as its initial feature}. Most GNN
+detectors initialize node states by embedding the node's raw or subword lexical
+tokens, often concatenated with node types without ablating the two channels.
+Our study isolates the node-feature channel as a single controlled experimental
+factor, holding graph topology, message-passing operator, network depth, hidden
+width, graph readout, and optimization budget strictly constant.
 
-\subsection{Normalisation and Abstraction of Code}
-Abstracting away identifiers is long-established practice, but as
-preprocessing rather than as an object of study. Clone detection normalises
-identifiers and literals so that Type-2 clones become textually
-identical~\cite{yamaguchi2014modeling}; sequence-based detectors routinely map
-user-defined names to placeholder tokens (\texttt{VAR1}, \texttt{FUN1}) before
-training~\cite{li2018vuldeepecker, li2022sysevr}; the Devign corpus itself
-ships a normalised variant of every function.
+\subsection{Identifier Normalization and Semantic Operation Abstraction}
+Replacing user-defined identifiers with canonical placeholders is standard
+preprocessing in clone detection~\cite{yamaguchi2014modeling} and sequence-based
+vulnerability detection~\cite{li2018vuldeepecker, li2022sysevr}. Under Type-2
+alpha-renaming, user-defined variables and functions within a routine are mapped
+in order of appearance to \texttt{VAR1}, \texttt{VAR2}, \texttt{FUN1}, and
+numeric or string literals to generic constants, while preserving C keywords and
+standard library API names. Yet prior graph-based vulnerability studies rarely
+test whether such identifier anonymization suffices on program graphs, or how it
+compares against purely syntactic or semantic node abstractions.
 
-Two properties distinguish what we do. First, existing normalisation is
-\emph{anonymising}: it erases the identifier and replaces it with a fresh
-symbol, preserving only equality of occurrences. Ours is \emph{semantic}: it
-maps a call onto the memory effect the callee is documented to have, so that
-\texttt{av\_malloc} and \texttt{kmalloc} become the same symbol as
-\texttt{malloc} rather than three distinct placeholders. Second, and more
-importantly for a languages venue, we treat the mapping as an analysis with a
-specification and a measured error rate, rather than as an unexamined
-preprocessing step. We are not aware of prior work in this area that reports
-precision and recall for its own abstraction.
+We include per-function \texttt{VAR}/\texttt{FUN} alpha-renaming directly as a
+controlled baseline alongside two project-invariant alternatives: (i) an
+engineered semantic operation taxonomy $\phi$ that maps wrapped allocator,
+memory, and pointer idioms (such as \texttt{av\_malloc}, \texttt{g\_malloc}, and
+\texttt{kmalloc}) onto shared memory-effect classes, and (ii) the parser's own
+grammar node-kind alphabet $\kappa$. Crucially, whereas preprocessing rules in
+vulnerability detection are typically asserted without verification, we treat
+$\phi$ as a static analysis with an explicit specification and measure its
+per-class precision and recall against manually audited ground truth
+(Section~\ref{sec:rq_analysis}) as well as its exact bidirectional conditional
+entropy relative to $\kappa$ (Section~\ref{sec:rq_why}).
 
-The idea of typing operations by their effect is of course not new in
-programming languages --- it is the intuition behind effect systems and behavioural
-types --- but those require type information and whole-program context that
-function-level vulnerability corpora do not provide. Our $\phi$ is deliberately
-weaker: syntax-directed, name-based, and total, so it applies to isolated,
-non-preprocessed functions, at the cost of the precision quantified in
-Section~\ref{sec:rq_analysis}.
+\subsection{Cross-Project Generalization and Dataset Quality Pitfalls}
+Replication and benchmark studies have repeatedly shown that high within-project
+or random-split vulnerability scores fail to transfer to unseen repositories.
+Chakraborty et al.~\cite{chakraborty2022deep} demonstrated steep performance
+drops when moving from random splits to realistic settings; DiverseVul~\cite{chen2023diversevul}
+showed that scaling training repository count alone leaves cross-project
+detection challenging; Croft et al.~\cite{croft2023data} documented pervasive
+label noise and duplicated functions across widely used vulnerability datasets;
+Chakraborty et al.~\cite{chakraborty2024realvul} confirmed severe degradation on
+realistic repository splits; and PrimeVul~\cite{ding2025primevul} showed that
+rigorous deduplication and chronological/project-disjoint evaluation substantially
+lower headline metrics across both GNNs and large language models.
 
-\subsection{The Cross-Project Generalisation Gap}
-The finding that motivates this paper is now well replicated. Chakraborty et
-al.~\cite{chakraborty2022deep} showed that detectors reporting strong
-within-project results degrade sharply on realistic, project-disjoint data;
-DiverseVul~\cite{chen2023diversevul} demonstrated that simply adding training
-projects does not close the gap; PrimeVul~\cite{ding2025primevul} showed that
-much apparent progress reflects duplication and label noise, with F1 falling
-dramatically under a rigorous split; and~\cite{chakraborty2024realvul} found
-the same degradation at repository scale.
+Prior remedies for cross-project degradation have focused primarily on domain
+adaptation and transfer learning --- adversarial or MMD feature alignment in
+CD-VulD~\cite{liu2022cdvuld}, CPVD~\cite{zhang2023cpvd}, and
+VulGDA~\cite{li2023vulgda}, or metric-transfer boosting in
+CSVD-TF~\cite{cai2024csvdtf}. Our work addresses a complementary and logically
+prior question: before adding domain-adaptation machinery or changing GNN
+architectures, how much of the cross-project gap is caused simply by feeding
+project-specific lexical vocabularies into graph nodes?
 
-Responses have been mostly architectural or adaptational --- domain adaptation
-across projects~\cite{liu2022cdvuld, zhang2023cpvd, li2023vulgda}, transfer
-with metric fusion~\cite{cai2024csvdtf}. Our result is complementary and, we
-argue, prior: with architecture held constant, changing the node
-representation alone yields a larger and more consistent improvement than the
-architecture comparisons in Section~\ref{sec:rq_generality}. This suggests the
-gap is at least partly a representation problem that architectural work has
-been indirectly compensating for.
+Evaluating that question cleanly requires guarding against four methodological
+confounds documented in empirical software engineering~\cite{wohlin2012experimentation, croft2023data, ding2025primevul}:
+(1) vendored near-duplicate functions shared across repositories, which we
+remove prior to splitting; (2) extreme repository size skew, where mega-projects
+can dominate nominally cross-project test folds unless isolated to training
+sets; (3) transductive vocabulary leakage when token tables are built over full
+corpora rather than per-fold training sets; and (4) within-repository
+correlation among functions, which requires project-cluster bootstrap inference
+rather than function-level confidence intervals.
 
-\subsection{Evaluation Methodology in this Area}
-The methodological pitfalls we control for are documented in exactly the
-literature above, which is why we treat them as requirements rather than
-refinements. Duplication across and within corpora inflates results unless
-removed before splitting~\cite{ding2025primevul, chen2023diversevul}. Project
-mass is heavily concentrated, so a nominally cross-project split can
-degenerate into evaluation on a single repository unless large projects are
-handled explicitly. Threshold-dependent metrics are unstable when the
-calibration and test distributions differ, which they do by construction in
-cross-project evaluation. And functions within a repository are not
-independent, so confidence intervals computed over functions understate
-uncertainty. Section~\ref{sec:protocol} states how each is addressed.
-
-\subsection{Federated and Privacy-Preserving Variants}
-A body of work applies federated learning to software engineering tasks,
-including defect prediction~\cite{yamamoto2023flr}, code clone detection and
-defect prediction jointly~\cite{yang2024federated}, and vulnerability
-detection~\cite{zhang2024flvul, hu2024vulfl}, typically with token or metric
-features; FedProto~\cite{tan2022fedproto} introduced sharing class prototypes
-rather than parameters, and differential privacy for learned models follows
-DP-SGD~\cite{abadi2016deep} with R\'enyi accounting~\cite{mironov2019rdp}.
-We mention this line of work only to place the present paper against it. This
-paper makes no federated or privacy claim, reports no federated experiment, and
-evaluates a single centrally trained model throughout. A representation whose
-alphabet is fixed by the grammar is a plausible ingredient for such settings,
-since it carries no project-specific vocabulary, but we have not tested that
-and do not assert it.
+\subsection{Scope Relative to Privacy-Preserving and Federated Learning}
+Recent software engineering studies have explored federated learning for
+cross-project defect and vulnerability prediction~\cite{yamamoto2023flr, yang2024federated, zhang2024flvul, hu2024vulfl, cai2025fedmva},
+building on distributed optimization~\cite{mcmahan2017fedavg, tan2022fedproto}
+and differential privacy~\cite{abadi2016deep, mironov2019rdp}. We cite this
+literature solely to state a clear scope boundary: the present paper studies
+centralized cross-project generalization exclusively, conducts no federated
+training, and makes no formal privacy claim. Although a vocabulary-free grammar
+representation avoids transmitting proprietary identifier dictionaries by
+construction, evaluating its behavior under federated aggregation is left to
+future work.

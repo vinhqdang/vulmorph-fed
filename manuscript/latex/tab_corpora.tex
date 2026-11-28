@@ -3,19 +3,19 @@
 
 \begin{table}[t]
 \centering
-\caption{Corpus properties measured on our samples. Project concentration is
-reported because it determines whether a nominally cross-project split is
-meaningful: in BigVul the two largest repositories supply two thirds of the
-functions, which is why they are held train-only
-(Section~\ref{sec:protocol}). Generated mechanically from result files.}
+\caption{Properties of the deduplicated 8{,}000-function uniform samples across
+all four corpora. Top-2 repository share motivates holding mega-projects
+train-only in cross-project splits (Section~\ref{sec:protocol}); Devign spans
+only two repositories and is used solely for static-analysis validation.}
 \label{tab:corpora}
 \begin{tabular}{lrrrrr}
 \toprule
-Corpus & Functions & Prevalence & Projects & Top-2 share & Nodes/Edges \\
+Corpus & Functions & Prevalence & Projects & Top-2 share & Nodes / Edges \\
 \midrule
-BigVul & 8,000 & 0.054 & 134 & 66.3\% & 90 / 231 \\
-DiverseVul & 8,000 & 0.055 & 580 & 27.4\% & 77 / 195 \\
-Devign & 8,000 & 0.473 & 2 & 100.0\% & 134 / 351 \\
+BigVul & 7,606 & 0.064 & 239 & 64.5\% & 96 / 248 \\
+DiverseVul & 7,872 & 0.061 & 597 & 26.4\% & 109 / 283 \\
+PrimeVul & 7,796 & 0.028 & 466 & 34.6\% & 106 / 274 \\
+Devign & 7,730 & 0.458 & 2 & 100.0\% & 138 / 361 \\
 \bottomrule
 \end{tabular}
 \end{table}

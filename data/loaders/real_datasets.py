@@ -43,7 +43,7 @@ from data.morphology import get_taxonomy
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
-CACHE_DIR = Path(".cache/datasets_v3")
+CACHE_DIR = Path(".cache/datasets_v4")
 
 # API allow-lists for the fine-grained (|T|=32) classification.
 from data.loaders.api_classes import API_CLASSES, classify_api
@@ -304,14 +304,13 @@ def abstraction_stats(data_list: List[Data]) -> Dict[str, float]:
 
 def _rows_to_graphs(rows, code_key_candidates, label_fn, cwe_fn, project_fn,
                     max_samples: int, taxonomy_size: int, name: str) -> List[Data]:
+    from data.loaders.ast_graphs import fit_token_vocab, apply_token_vocab
+
     def get_code(row):
         for k in code_key_candidates:
             if row.get(k):
                 return row[k]
         return ""
-
-    all_tokens = [_tokenize(get_code(r), 100) for r in rows]
-    vocab = _build_vocab(all_tokens)
 
     data_list = []
     for row in rows:
@@ -319,13 +318,20 @@ def _rows_to_graphs(rows, code_key_candidates, label_fn, cwe_fn, project_fn,
             break
         code = get_code(row)
         label = label_fn(row)
-        graph = _code_to_graph(code, vocab, taxonomy_size=taxonomy_size)
+        graph = _code_to_graph(code, {}, taxonomy_size=taxonomy_size)
         if graph is None:
             continue
         graph.y = torch.tensor([float(label)])
         graph.cwe = torch.tensor([cwe_fn(row) if label == 1 else -1], dtype=torch.long)
         graph.project = project_fn(row)
         data_list.append(graph)
+
+    if data_list:
+        all_idx = range(len(data_list))
+        v_lex = fit_token_vocab(data_list, all_idx, field="lex_tokens")
+        apply_token_vocab(data_list, v_lex, field="lex_tokens", attr="x_lex")
+        v_norm = fit_token_vocab(data_list, all_idx, field="norm_tokens")
+        apply_token_vocab(data_list, v_norm, field="norm_tokens", attr="x_norm")
 
     print(f"{name}: loaded {len(data_list)} samples, "
           f"vuln={sum(1 for d in data_list if d.y[0] == 1)}")
@@ -416,12 +422,12 @@ def load_devign(max_samples: int = 5000, cache: bool = True,
     try:
         from datasets import load_dataset
         print("Downloading Devign from HuggingFace (DetectVul/devign)...")
-        hf_ds = load_dataset("DetectVul/devign", split="train")
+        hf_ds = load_dataset("DetectVul/devign", split="train").shuffle(seed=42)
     except Exception as e:
         print(f"Could not load Devign from HuggingFace: {e}")
         return []
 
-    rows = list(hf_ds)
+    rows = hf_ds
     data_list = _rows_to_graphs(
         rows,
         code_key_candidates=["func"],
@@ -564,8 +570,9 @@ def load_diversevul(json_path: str, max_samples: int = 10000, cache: bool = True
 
 def _load_hf_generic(hf_name: str, split: str, code_keys, label_fn, cwe_fn,
                      project_fn, max_samples: int, taxonomy_size: int,
-                     cache_tag: str, cache: bool = True) -> List[Data]:
-    """Shared loader for HuggingFace-hosted vulnerability corpora."""
+                     cache_tag: str, cache: bool = True,
+                     sample_seed: int = 42) -> List[Data]:
+    """Shared loader for HuggingFace-hosted vulnerability corpora (uniform random sample)."""
     cache_path = CACHE_DIR / f"{cache_tag}_{max_samples}_t{taxonomy_size}.pt"
     if cache and cache_path.exists():
         print(f"Loading {cache_tag} from cache: {cache_path}")
@@ -573,19 +580,14 @@ def _load_hf_generic(hf_name: str, split: str, code_keys, label_fn, cwe_fn,
 
     try:
         from datasets import load_dataset
-        print(f"Streaming {hf_name} ({split}) from HuggingFace...")
-        hf_ds = load_dataset(hf_name, split=split, streaming=True)
-        rows = []
-        for row in hf_ds:
-            rows.append(row)
-            if len(rows) >= max_samples * 2:
-                break
+        print(f"Loading {hf_name} ({split}) from HuggingFace (seed={sample_seed})...")
+        hf_ds = load_dataset(hf_name, split=split).shuffle(seed=sample_seed)
     except Exception as e:
         print(f"Could not load {hf_name}: {e}")
         return []
 
     data_list = _rows_to_graphs(
-        rows, code_key_candidates=code_keys, label_fn=label_fn, cwe_fn=cwe_fn,
+        hf_ds, code_key_candidates=code_keys, label_fn=label_fn, cwe_fn=cwe_fn,
         project_fn=project_fn, max_samples=max_samples,
         taxonomy_size=taxonomy_size, name=cache_tag,
     )
@@ -612,12 +614,18 @@ def load_bigvul_hf(max_samples: int = 10000, taxonomy_size: int = 8,
 
 def load_primevul_hf(max_samples: int = 10000, taxonomy_size: int = 8,
                      cache: bool = True) -> List[Data]:
-    """PrimeVul via the ASSERT-KTH/PrimeVul mirror (train_unpaired split;
-    has project + CWE list; the first CWE is taken as primary)."""
+    """PrimeVul via the ASSERT-KTH/PrimeVul mirror (train_unpaired split).
+
+    Note on mirror label polarity: in ASSERT-KTH/PrimeVul, the boolean column
+    `is_vulnerable` is inverted relative to Ding et al. (ICSE 2025): the 5,574
+    pre-patch vulnerable functions (3.02%) carry `False` and the 178,853
+    post-patch/benign functions carry `True` (verified on paired CVE diffs,
+    e.g. OpenSSL ca989269a2 and GnuTLS 190cef6eed). We invert accordingly.
+    """
     return _load_hf_generic(
         "ASSERT-KTH/PrimeVul", "train_unpaired",
         code_keys=["func"],
-        label_fn=lambda r: int(r.get("is_vulnerable", 0) or 0),
+        label_fn=lambda r: int(not bool(r.get("is_vulnerable", True))),
         cwe_fn=lambda r: _parse_cwe(r.get("cwe", "-1")),
         project_fn=lambda r: r.get("project", "primevul"),
         max_samples=max_samples, taxonomy_size=taxonomy_size,
@@ -655,10 +663,25 @@ def dedupe_functions(data_list: List[Data]) -> List[Data]:
     renamed copies that exact text hashing would miss) and keep the first
     occurrence of each signature.
     """
+    _, m8 = get_taxonomy(8)
+    t16_names, _ = get_taxonomy(16)
+    t32_names, _ = get_taxonomy(32)
+    map16_to_8 = [m8[PROJECT_16_TO_8[nm]] for nm in t16_names]
+    map32_to_8 = [m8[PROJECT_16_TO_8[PROJECT_32_TO_16[nm]]] for nm in t32_names]
+
     seen, out, dropped = set(), [], 0
     for d in data_list:
-        sig = (hash(tuple(d.x_morph.tolist())), hash(tuple(d.x_kind.tolist()))
-               if hasattr(d, "x_kind") else 0, int(d.num_nodes))
+        xm = d.x_morph.tolist()
+        mx = max(xm) if xm else 0
+        if mx >= len(t16_names):
+            xm8 = tuple(map32_to_8[v] for v in xm)
+        elif mx >= len(m8):
+            xm8 = tuple(map16_to_8[v] for v in xm)
+        else:
+            xm8 = tuple(xm)
+        sig = (hash(xm8),
+               hash(tuple(d.x_kind.tolist())) if hasattr(d, "x_kind") else 0,
+               int(d.num_nodes))
         if sig in seen:
             dropped += 1
             continue

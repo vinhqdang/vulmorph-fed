@@ -1,5 +1,6 @@
 \documentclass[review]{elsarticle}
 
+\usepackage[T1]{fontenc}
 \usepackage{lineno,hyperref}
 \usepackage{amsmath,amssymb,amsfonts,amsthm}
 \usepackage{algorithm}
@@ -9,13 +10,18 @@
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{multirow}
+\usepackage{placeins}
 \modulolinenumbers[5]
+\pdfstringdefDisableCommands{%
+  \def\phi{phi}%
+  \def\kappa{kappa}%
+}
 
 \newtheorem{proposition}{Proposition}
 \newtheorem{theorem}{Theorem}
 \newtheorem{corollary}{Corollary}
 
-\journal{Journal of Computer Languages}
+\journal{Journal of Systems and Software}
 
 \bibliographystyle{elsarticle-num}
 
@@ -23,7 +29,7 @@
 
 \begin{frontmatter}
 
-\title{Grammar-Derived Operation Abstraction for Cross-Project Vulnerability Detection}
+\title{What Should a Program Graph Node Carry? Controlled Empirical and Information-Theoretic Analysis for Cross-Project Vulnerability Detection}
 
 %% Double-blind submission: author identity appears ONLY on the separate
 %% title page (manuscript/submission/title_page.tex), never in this file.
@@ -32,7 +38,7 @@
 \input{0_abstract}
 
 \begin{keyword}
-Program Representation \sep Static Analysis \sep Abstract Syntax Trees \sep Software Vulnerability Detection \sep Graph Neural Networks
+Software Vulnerability Detection \sep Cross-Project Generalization \sep Program Representation \sep Abstract Syntax Trees \sep Graph Neural Networks \sep Empirical Software Engineering
 \end{keyword}
 
 \end{frontmatter}
@@ -45,6 +51,7 @@ Program Representation \sep Static Analysis \sep Abstract Syntax Trees \sep Soft
 \input{4_experiment}
 \input{5_discussion}
 \input{6_conclusion}
+\FloatBarrier
 \input{7_declarations}
 
 \bibliography{ref}

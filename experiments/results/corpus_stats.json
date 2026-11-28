@@ -1,0 +1,69 @@
+{
+  "bigvul": {
+    "n_raw": 8000,
+    "n": 7606,
+    "dup_pct": 4.92,
+    "prev": 0.06415987378385485,
+    "projects": 239,
+    "top2_share": 64.52800420720484,
+    "top2_names": [
+      "Chrome",
+      "linux"
+    ],
+    "nodes": 96.2613726005785,
+    "edges": 248.03996844596372
+  },
+  "_node_dist_bigvul": {
+    "UNKNOWN": 75.1786484995165,
+    "CONTROL_BRANCH": 4.142104774340175,
+    "ARITH_OP": 1.5582574395900373,
+    "ASSIGN": 3.4723094825749423,
+    "PTR_DEREF": 6.5994777126436155,
+    "COMPARISON": 2.676312957206309,
+    "CALL_SITE": 5.591779983719494,
+    "MEMORY_ACCESS": 0.30061570904879237,
+    "ARRAY_INDEX": 0.48049344136013244
+  },
+  "diversevul": {
+    "n_raw": 8000,
+    "n": 7872,
+    "dup_pct": 1.6,
+    "prev": 0.06135670731707317,
+    "projects": 597,
+    "top2_share": 26.359247967479675,
+    "top2_names": [
+      "linux",
+      "linux-2.6"
+    ],
+    "nodes": 108.99987296747967,
+    "edges": 282.5513211382114
+  },
+  "primevul": {
+    "n_raw": 8000,
+    "n": 7796,
+    "dup_pct": 2.55,
+    "prev": 0.028476141611082608,
+    "projects": 466,
+    "top2_share": 34.63314520266803,
+    "top2_names": [
+      "linux",
+      "Chrome"
+    ],
+    "nodes": 105.84710107747563,
+    "edges": 274.25615700359157
+  },
+  "devign": {
+    "n_raw": 8000,
+    "n": 7730,
+    "dup_pct": 3.38,
+    "prev": 0.45808538163001294,
+    "projects": 2,
+    "top2_share": 100.0,
+    "top2_names": [
+      "qemu",
+      "FFmpeg"
+    ],
+    "nodes": 137.70866752910737,
+    "edges": 361.4111254851229
+  }
+}

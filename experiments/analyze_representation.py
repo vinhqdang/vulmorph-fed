@@ -25,19 +25,19 @@ import json
 from collections import defaultdict
 
 import numpy as np
-from sklearn.metrics import roc_auc_score, average_precision_score
-
-from utils.protocol import cluster_bootstrap_ci
+from utils.protocol import (
+    cluster_bootstrap_ci, fast_roc_auc, fast_average_precision,
+)
 
 BASELINE_MODE = "lexical"
 
 
 def _auc(y, s):
-    return roc_auc_score(y, s) if len(np.unique(y)) > 1 else 0.5
+    return fast_roc_auc(np.asarray(y), np.asarray(s))
 
 
 def _ap(y, s):
-    return average_precision_score(y, s) if len(np.unique(y)) > 1 else 0.0
+    return fast_average_precision(np.asarray(y), np.asarray(s))
 
 
 def analyse(path, metric="auc", n_boot=2000, n_seeds=10):
@@ -97,9 +97,11 @@ def analyse(path, metric="auc", n_boot=2000, n_seeds=10):
             stability = float("nan")
             if ys:
                 excl = []
+                bcache = {}
                 for s in range(n_seeds):
                     c = cluster_bootstrap_ci(ys, sa, sb, gs, metric_fn,
-                                             n_boot=n_boot, seed=s)
+                                             n_boot=n_boot, seed=s,
+                                             _cache=bcache)
                     if s == 0:
                         ci = c
                     excl.append(1.0 if (c["lo"] > 0 or c["hi"] < 0) else 0.0)
