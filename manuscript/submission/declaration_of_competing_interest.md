@@ -1,9 +1,10 @@
 # Declaration of Competing Interest
 
-**Manuscript title:** Grammar-Derived Operation Abstraction for Cross-Project
-Vulnerability Detection
+**Manuscript title:** What Should a Program Graph Node Carry? Controlled
+Empirical and Information-Theoretic Analysis for Cross-Project Vulnerability
+Detection
 
-**Journal:** Journal of Computer Languages (Elsevier)
+**Journal:** Journal of Systems and Software (Elsevier)
 
 ---
 
@@ -22,9 +23,9 @@ or other funding.]_
 
 **Author name:** Quang-Vinh Dang
 **Affiliation:** British University Vietnam, Hung Yen, Vietnam
-**Date:** 13 August 2026
+**Date:** 28 November 2026
 
 > Note: Elsevier does not require a signature on this form. Submit it as a
-> separate file at the Attach/Upload Files step, in its original file type.
-> Elsevier's Declaration Tool (https://declarations.elsevier.com/) can also
-> generate an equivalent statement.
+> separate file at the Attach/Upload Files step, in its original file type, or
+> generate an equivalent statement via Elsevier's Declaration Tool
+> (https://declarations.elsevier.com/).
