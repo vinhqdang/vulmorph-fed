@@ -1,33 +1,25 @@
 \begin{abstract}
-Learned vulnerability detectors often fail on software projects that were not
-in their training data. We ask how much of that failure depends on what each
-node of the program graph is told about the code. In a controlled comparison
-we change only this description: the identifier text itself; the same text with
-identifiers renamed; the name of the grammar rule that produced the node (the
-\emph{grammar kind}); and a hand-built label for the operation a node performs.
-Detectors are trained on uniform random samples of two public corpora (BigVul
-and DiverseVul, about 10{,}000 functions each) and tested on whole projects
-that were held out, over ten matched folds, with paired statistical tests.
-Performance is measured by AUC, the chance that a vulnerable function is ranked
-above a benign one (0.5 is random). Text read from scratch ranks functions
-close to random (AUC \mBvGgnnLexAuc{} and \mDvGgnnLexAuc{} with the first network). Renaming identifiers or using grammar
-kinds raises AUC by roughly \numdeltaMin{} to \numdeltaMax{} on both corpora and under every
-architecture tried (three graph networks and a Transformer), and the two work
-about equally well. Much of that gain,
-however, disappears once function size is held fixed. The hand-built operation
-labels add nothing to the grammar kind, which we explain exactly: they are
-\numdeterminismMin{}--\numdeterminismMax{}\% predictable from it. Against reference points the
-picture is modest. Every graph model scores below a rule that ranks functions
-only by their length (AUC \numbvSizeAuc{} and \numdvSizeAuc{}). On BigVul, models
-that never read what the code says do better still: gradient boosting over
-formatting statistics reaches AUC \rBvFormatAuc{}, because vulnerable functions
-carry trailing whitespace far more often than benign ones, an imbalance
-noted in recent work whose effect on detectors we measure here. Models that read raw
-source (a fine-tuned CodeBERT, a frozen UniXcoder probe) partly exploit this
-artefact, and their scores fall when formatting is removed. With formatting
-removed, a fine-tuned CodeBERT beats the graph models by a small margin but not
-the length rule. The result is best read as a warning about baselines. We therefore
-report a controlled result about project vocabulary in learned detectors, not a
-stronger detector, and we release code, annotations (two language-model annotators) and scripts that regenerate
-every number.
+Learned vulnerability detectors often fail on software projects absent from
+their training data. We ask how much of that failure depends on what each node
+of the program graph is told about the code. Holding the graph, network and
+training fixed, we compare four node descriptions: identifier text, text with
+identifiers renamed, the parser's grammar kind, and a hand-built operation
+label. Detectors are trained on random samples of BigVul and DiverseVul (about
+10{,}000 functions each) and tested on held-out projects over ten matched
+folds, with a cluster bootstrap over projects. Text learned from scratch ranks
+functions close to random (AUC \mBvGgnnLexAuc{} and \mDvGgnnLexAuc{}).
+Renaming identifiers or using grammar kinds raises AUC by about
+\numdeltaMin{} to \numdeltaMax{} under every architecture tried, and the two work
+equally well; the operation labels add nothing, being
+\numdeterminismMin{}--\numdeterminismMax{}\% predictable from the grammar kind.
+Much of the gain disappears once function size is held fixed, and a rule that
+ranks functions by length (AUC \numbvSizeAuc{} and \numdvSizeAuc{}) beats every
+graph model. On BigVul, gradient boosting over formatting statistics alone
+reaches AUC \rBvFormatAuc{}, because vulnerable functions carry trailing
+whitespace far more often than benign ones; a fine-tuned CodeBERT falls from
+\rBvLinevulAuc{} to \rBvLinevulNormAuc{} when formatting is removed, and then
+beats the graph models narrowly but not the length rule. Cross-project
+evaluations of learned detectors should report length, formatting-only and
+vocabulary-free baselines. Code, annotations and scripts that regenerate every
+number are released.
 \end{abstract}
