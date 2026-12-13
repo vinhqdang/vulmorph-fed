@@ -1,0 +1,69 @@
+\subsection{A formatting artefact in BigVul, and what it does to models that read text}
+\label{sec:artefact}
+
+\emph{In short:} in BigVul, the raw formatting of a function tells whether it is
+labelled vulnerable, almost independently of what the code does. A model that
+reads source text can use this; our graph models cannot, because the parser
+discards formatting.
+
+\paragraph{How it was found.} We fine-tuned a LineVul-style detector
+(CodeBERT~\cite{fu2022linevul} fine-tuned on the raw function text, with the
+same ten project-level folds) as a strong pretrained reference. It scored
+a mean AUC of \rBvLinevulAuc{} on BigVul (AUPRC \rBvLinevulAuprc{}), far above
+every graph model, which is implausible for cross-project detection and
+prompted a search for a shortcut.
+
+\paragraph{The artefact.} \numartBvTrailVuln\% of the vulnerable BigVul functions
+in our sample contain at least one line that ends in trailing whitespace,
+against \numartBvTrailBenign\% of the benign functions. In DiverseVul the
+corresponding figures are \numartDvTrailVuln\% and \numartDvTrailBenign\%.
+Bian et al.~\cite{bian2026fixreversal} independently report a similar imbalance
+for the full BigVul (59\% against 2.3\%) and strip trailing spaces before
+training; they do not measure its effect on detectors, which is what we do
+here.
+Two baselines that never read what the code says expose the consequence
+(Table~\ref{tab:baselines}, last rows). A single rule that scores a function by
+the fraction of its lines with trailing whitespace reaches AUC \rBvTrailAuc{}
+on BigVul (\rDvTrailAuc{} on DiverseVul); gradient boosting over sixteen
+formatting and size statistics (length, number of lines, tabs, carriage
+returns, trailing whitespace, blank lines, comment markers, indentation, and so
+on) reaches \rBvFormatAuc{} (\rDvFormatAuc{} on DiverseVul), on the same
+project-disjoint folds. The first is above every graph model in this study; the
+second is above all of them by a wide margin. We do not know why the corpus
+carries this signal (a plausible cause is that benign functions pass through a
+different extraction or formatting step than vulnerable ones), only that it is
+present, strong, and project-independent.
+
+\paragraph{Removing it.} We re-run the text-reading systems on
+\emph{format-normalised} source: the parser's token stream with comments
+dropped and every token separated by one space, so indentation, line breaks,
+trailing whitespace, tabs and comments are gone while identifiers, literals and
+operators are unchanged (\numartBvTrailNormAny\% of normalised functions contain
+trailing whitespace). Table~\ref{tab:baselines} shows that fine-tuned CodeBERT
+falls from \rBvLinevulAuc{} on raw BigVul source to \rBvLinevulNormAuc{} on
+normalised source (paired difference \xBvLinevulVLinevulNormD{}, 95\% interval
+\xBvLinevulVLinevulNormLo{} to \xBvLinevulVLinevulNormHi{}; AUPRC from
+\rBvLinevulAuprc{} to \rBvLinevulNormAuprc{}), and the frozen UniXcoder probe from
+\rBvUnixAuc{} to \rBvUnixNormAuc{} (\xBvUnixVUnixNormD{}). On DiverseVul, where the
+artefact is much weaker, the corresponding falls are from \rDvLinevulAuc{} to
+\rDvLinevulNormAuc{} and from \rDvUnixAuc{} to \rDvUnixNormAuc{}. Even after
+normalisation, fine-tuned CodeBERT reaches only \rBvLinevulNormAuc{} on BigVul
+and \rDvLinevulNormAuc{} on DiverseVul, against \numbvSizeAuc{} and
+\numdvSizeAuc{} for the function-size rule (BigVul paired difference
+\xBvLinevulNormVSizeD{}, \xBvLinevulNormVSizeLo{} to \xBvLinevulNormVSizeHi{}): a
+fine-tuned 125-million-parameter model reading the identifiers does not clearly
+beat a count of syntax-tree nodes.
+
+\paragraph{What this means for the rest of the paper.} First, the graph models
+are not affected: the grammar kind, the anonymised and the operation views are
+computed from the parse tree, which contains no formatting, so the comparisons of
+Sections~\ref{sec:rq_representation}--\ref{sec:rq_ablation} stand. The
+function-size rule and the size-binned AUC are likewise unaffected, since node
+count does not depend on formatting. Second, the pretrained references of
+Section~\ref{sec:rq_reference} must be read on normalised source, not raw: on
+raw BigVul source they partly measure formatting. Third, for the field, any
+result on BigVul from a model that reads raw text, including the large
+pretrained models, should be checked against a formatting-only baseline before it
+is attributed to an understanding of the code. We have not audited published
+results and make no claim about them; the check costs one line of code per
+corpus.
