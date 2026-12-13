@@ -229,3 +229,11 @@ __marimo__/
 *.fdb_latexmk
 *.synctex.gz
 
+
+# LaTeX build files
+*.aux
+*.log
+*.bbl
+*.blg
+*.out
+*.spl
