@@ -1,0 +1,67 @@
+\documentclass[review]{elsarticle}
+
+\usepackage{lineno,hyperref}
+\usepackage{amsmath,amssymb,amsfonts,amsthm}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc,backgrounds}
+\modulolinenumbers[5]
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+
+\input{numbers}
+
+\journal{Results in Engineering}
+
+\bibliographystyle{elsarticle-num}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{What Should a Graph Node Say? Node Descriptions, Length and Formatting Shortcuts in Cross-Project Vulnerability Detection}
+
+\author[1]{Quang-Vinh Dang\corref{cor1}}
+\ead{vinh.dq4@buv.edu.vn}
+\cortext[cor1]{Corresponding author. ORCID: 0000-0002-3877-8024}
+\affiliation[1]{organization={British University Vietnam},
+            city={Hung Yen},
+            country={Vietnam}}
+
+\input{0_abstract}
+
+\begin{keyword}
+Software Vulnerability Detection \sep Cross-Project Evaluation \sep Program Representation \sep Shortcut Learning \sep Graph Neural Networks
+\end{keyword}
+
+\end{frontmatter}
+
+\linenumbers
+
+\input{1_intro}
+\input{2_background}
+\input{3_method}
+\input{4a_setup}
+\input{4b_rq1}
+\input{4c_rq2}
+\input{4e_info}
+\input{4d_rq3}
+\input{4f_ablation}
+\input{4g_reference}
+\input{4i_artefact}
+\input{4h_summary}
+\input{5_discussion}
+\input{6_conclusion}
+\input{7_declarations}
+
+\bibliography{ref}
+
+\end{document}

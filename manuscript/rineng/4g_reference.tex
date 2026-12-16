@@ -1,0 +1,55 @@
+\subsection{RQ5: reference points}
+\label{sec:rq_reference}
+
+Table~\ref{tab:baselines} places our views next to re-implementations of the
+\emph{input representations} used by existing approaches, a pretrained code
+model, and the trivial size rule, all on the same samples and folds.
+They are not reproductions of the published systems or their published numbers,
+which use different data splits and often within-project evaluation.
+
+\input{tab_baselines}
+
+\paragraph{Devign/ReVeal-style input} Text together with the node type
+(\texttt{lex+$\kappa$} with a GGNN) reaches AUC \mBvGgnnLexKindAuc{} on BigVul
+and \mDvGgnnLexKindAuc{} on DiverseVul, which is below the grammar-kind and anonymised views in
+Table~\ref{tab:rq2_representation}.
+
+\paragraph{Pretrained code models: read the format-normalised rows} Table~\ref{tab:baselines}
+holds two pretrained references: UniXcoder~\cite{guo2022unixcoder} with a frozen
+encoder (its weights are not updated; it turns each function into one vector) and
+a linear probe (a logistic regression trained on that vector), and a
+LineVul-style detector~\cite{fu2022linevul}, that is, CodeBERT fine-tuned
+end to end on the function text (function-level classifier only; three epochs,
+the same class-weighted loss and folds as every other system). On raw source they reach AUC \numbvUnixAuc{} and \rBvLinevulAuc{} on BigVul,
+\numdvUnixAuc{} and \rDvLinevulAuc{} on DiverseVul. On BigVul those figures partly
+measure the formatting artefact of Section~\ref{sec:artefact}, so the fair
+comparison uses format-normalised source, where the same two systems reach
+\rBvUnixNormAuc{} and \rBvLinevulNormAuc{} (BigVul) and \rDvUnixNormAuc{} and
+\rDvLinevulNormAuc{} (DiverseVul). Against these normalised references the
+vocabulary-free graph networks are better than the frozen probe (GGNN with
+$\kappa$: \cBvGgnnKindVUnixNormD{} on BigVul, \cBvGgnnKindVUnixNormLo{} to
+\cBvGgnnKindVUnixNormHi{}; \cDvGgnnKindVUnixNormD{} on DiverseVul) and below the
+fine-tuned model by a small margin (\cBvGgnnKindVLinevulNormD{},
+\cBvGgnnKindVLinevulNormLo{} to \cBvGgnnKindVLinevulNormHi{} on BigVul;
+\cDvGgnnKindVLinevulNormD{}, \cDvGgnnKindVLinevulNormLo{} to
+\cDvGgnnKindVLinevulNormHi{} on DiverseVul). Two lessons follow. First, ``text
+hurts cross-project transfer'' is a statement about token embeddings learned
+from scratch on a few thousand functions, not about text in general: a model that
+has seen billions of code tokens before, and is fine-tuned, uses identifiers and
+beats our graph models by about 0.04 AUC. Second, that margin is small in
+absolute terms: the fine-tuned model is not distinguishable from the
+function-size rule (BigVul \xBvLinevulNormVSizeD{}, \xBvLinevulNormVSizeLo{} to
+\xBvLinevulNormVSizeHi{}; DiverseVul \xDvLinevulNormVSizeD{}).
+
+\paragraph{A size rule beats every network} Scoring a function by its node
+count alone gives AUC \numbvSizeAuc{} (BigVul) and \numdvSizeAuc{} (DiverseVul),
+a higher mean AUC than any network in this study. (On BigVul a formatting-only
+classifier is higher still; Section~\ref{sec:artefact}.) The paired differences are significant under
+the project-cluster bootstrap for most networks (e.g.\ $\kappa$ with the GGNN
+against size: \cBvGgnnKindVSizeD{}, \cBvGgnnKindVSizeLo{} to
+\cBvGgnnKindVSizeHi{} on BigVul) but not for all (for example the GIN with
+$\kappa{+}\phi$ on BigVul). Wang et al.~\cite{wang2026length} report the same
+pattern for PR-AUC, with other models and splits. We read this as a caution
+about the whole benchmark family: under project-disjoint evaluation, much of what these
+corpora reward is a length prior, and absolute AUCs of $0.6$ to $0.7$ should not
+be read as evidence of vulnerability understanding.

@@ -1,0 +1,119 @@
+\section{Background and Related Work}
+\label{sec:background}
+
+\subsection{Code Representations for Learned Detectors}
+Learned vulnerability detection has moved through three representations. Early
+sequence models treated a function as a token stream: VulDeePecker's code
+gadgets~\cite{li2018vuldeepecker} and SySeVR's syntax- and semantics-based
+candidates~\cite{li2022sysevr} sliced programs into data-dependent token
+sequences for recurrent classifiers. The Code Property Graph
+(CPG)~\cite{yamaguchi2014modeling}, unifying abstract syntax, control flow and
+data dependence in one structure, then made graph learning natural, and
+Devign~\cite{zhou2019devign} established the template still in use: parse to a
+graph, embed node text, propagate, pool, classify. Later work varied the
+graph or the propagation --- inter-procedural slices in
+DeepWukong~\cite{cheng2021deepwukong}, feature-attention over program
+dependence in IVDetect~\cite{li2021ivdetect}, heterogeneous attention
+in~\cite{luo2025hagnn}. A third line embeds code with pre-trained language
+models, either alone as in LineVul~\cite{fu2022linevul} or fused with a graph
+channel~\cite{hin2022linevd, sun2024vullmgnns}.
+
+What is largely invariant across this progression is the node feature: some
+embedding of the node's lexical content. Several detectors \emph{do} also use
+node-type information. Devign initialises each node from its code text together
+with its node type~\cite{zhou2019devign}, and ReVeal builds on the same
+construction~\cite{chakraborty2022deep}; Joern-based pipelines expose node
+labels and edge types to the network. In those systems the type is an
+ingredient of a larger design and is never varied on its own, so one cannot
+tell from them how much of the benefit comes from the type and how much from
+the text. Our work isolates that choice. We hold the graph, the propagation
+scheme and the training protocol fixed and vary only what a node carries,
+including the Devign-style combination of text and node type as an explicit
+baseline (Section~\ref{sec:features}). We make no claim that using node types
+is new; the claim is about what a controlled comparison shows when they are
+used alone, with text, or with an engineered label set on top.
+
+\subsection{Normalisation and Abstraction of Code}
+Abstracting away identifiers is long-established practice, but as
+preprocessing rather than as an object of study. Clone detectors commonly normalise
+identifiers and literals so that renamed copies become textually identical;
+sequence-based detectors routinely map
+user-defined names to placeholder tokens (\texttt{VAR1}, \texttt{FUN1}) before
+training~\cite{li2018vuldeepecker, li2022sysevr}; the Devign corpus itself
+ships a normalised variant of every function.
+
+Two properties distinguish what we do. First, existing normalisation is
+\emph{anonymising}: it erases the identifier and replaces it with a fresh
+symbol, preserving only equality of occurrences. Ours is \emph{semantic}: it
+maps a call onto the memory effect the callee is documented to have, so that
+\texttt{av\_malloc} and \texttt{kmalloc} become the same symbol as
+\texttt{malloc} rather than three distinct placeholders. Second, and more
+importantly for a languages venue, we treat the mapping as an analysis with a
+specification and a measured error rate, rather than as an unexamined
+preprocessing step. We are not aware of prior work in this area that reports
+precision and recall for its own abstraction.
+
+The idea of typing operations by their effect is of course not new in
+programming languages --- it is the intuition behind effect systems and behavioural
+types --- but those require type information and whole-program context that
+function-level vulnerability corpora do not provide. Our $\phi$ is deliberately
+weaker: syntax-directed, name-based, and total, so it applies to isolated,
+non-preprocessed functions, at the cost of the precision quantified in
+Section~\ref{sec:rq_analysis}.
+
+\subsection{The Cross-Project Generalisation Gap}
+The finding that motivates this paper is now well replicated. Chakraborty et
+al.~\cite{chakraborty2022deep} showed that detectors reporting strong
+within-project results degrade sharply on realistic, project-disjoint data;
+DiverseVul~\cite{chen2023diversevul} demonstrated that simply adding training
+projects does not close the gap; PrimeVul~\cite{ding2025primevul} showed that
+much apparent progress reflects duplication and label noise, with F1 falling
+dramatically under a rigorous split; and~\cite{chakraborty2024realvul} found
+the same degradation at repository scale. More recent studies locate the
+sharpest drop at project boundaries~\cite{ievtushenko2026diagnosing}, report
+better transfer from curated, context-rich training data~\cite{safdar2025data},
+and find low recall for language-model detectors run on whole
+projects~\cite{li2026llmbased}.
+
+Responses have been mostly architectural or adaptational --- domain adaptation
+across projects~\cite{liu2022cdvuld, zhang2023cpvd, li2023vulgda}, transfer
+with metric fusion~\cite{cai2024csvdtf}. Our study is complementary: it
+asks how much a node's description alone changes cross-project performance
+when everything else is fixed (Section~\ref{sec:rq_representation}), and how that
+change compares with the spread between architectures in a small family of
+networks (Section~\ref{sec:rq_generality}). It does not show that the gap is a
+representation problem; Section~\ref{sec:rq_representation} shows that much of
+what a vocabulary-free description gains over text is explained by function
+size.
+
+\subsection{Evaluation Methodology in this Area}
+The methodological pitfalls we control for are documented in exactly the
+literature above, which is why we treat them as requirements rather than
+refinements. Duplication across and within corpora inflates results unless
+removed before splitting~\cite{ding2025primevul, chen2023diversevul}. Project
+mass is heavily concentrated, so a nominally cross-project split can
+degenerate into evaluation on a single repository unless large projects are
+handled explicitly. Threshold-dependent metrics are unstable when the
+calibration and test distributions differ, which they do by construction in
+cross-project evaluation. And functions within a repository are not
+independent, so confidence intervals computed over functions understate
+uncertainty. Section~\ref{sec:protocol} states how each is addressed.
+
+\subsection{Shortcuts, Labels and Dataset Artefacts}
+A second line of work asks what function-level benchmarks actually reward.
+Label quality is limited: DiverseVul~\cite{chen2023diversevul} and
+PrimeVul~\cite{ding2025primevul} estimate low label accuracy for earlier
+corpora, CleanVul~\cite{li2024cleanvul} filters commit-derived labels with
+language-model heuristics, MegaVul~\cite{ni2024megavul} adds code
+representations at scale, Mono~\cite{gao2025mono} reports that many patches are
+undecidable even in cleaned datasets, and VulValidate~\cite{zhang2026vulvalidate}
+audits labels with executable evidence. Shallow signals also suffice for high
+scores: word counts alone come close to published detectors~\cite{risse2025topscore},
+confounders bias reported performance~\cite{imgrund2023broken}, and detectors
+learn identifier and formatting tokens that are irrelevant to the
+weakness~\cite{das2025learning}. Function length is a shortcut under
+project-disjoint evaluation~\cite{wang2026length} and drives pretrained
+detectors to score fixed functions above vulnerable ones~\cite{bian2026fixreversal}.
+Our function-size rule, size-binned AUC and formatting-only baseline
+(Sections~\ref{sec:rq_representation} and~\ref{sec:rq_reference}) apply these
+concerns to graph detectors and their node descriptions.

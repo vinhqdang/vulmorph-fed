@@ -1,0 +1,31 @@
+\subsection{RQ4: ablations}
+\label{sec:rq_ablation}
+
+We remove one component at a time under the grammar-kind view on BigVul (GGNN,
+the same 10 folds as before) and report the paired change in AUC
+(Table~\ref{tab:ablation}). Beyond the node views of Table~\ref{tab:direct},
+which already ablate the contribution of text, anonymisation, kind and
+operation type, two structural components are examined.
+
+\paragraph{Edge types} Removing the def-use edges changes AUC by
+\numedgeNoDuDiff{} (\numedgeNoDuLo{} to \numedgeNoDuHi{}); keeping only the
+syntax-tree edges changes it by \numedgeAstOnlyDiff{} (\numedgeAstOnlyLo{} to
+\numedgeAstOnlyHi{}). These measure the contribution of the data-flow
+approximation, and of source order together with it, on top of the tree.
+Neither changes AUC measurably under the grammar-kind view: the network gets
+little from the approximate def-use and ordering edges beyond the tree itself. (A
+variant that removes only the sibling-order edges was dropped from the grid
+for cost.)
+
+\paragraph{Operation-alphabet granularity} Refining $\phi$ from eight to
+sixteen operation types changes AUC by \numgranTOneSixDiff{}
+(\numgranTOneSixLo{} to \numgranTOneSixHi{}) over \numgranTOneSixFolds{} matched
+folds. We did not run
+thirty-two types over the matched folds and make no claim about it. The one measurement we do have is consistent
+with a null, as expected from Section~\ref{sec:rq_why}, since the classes that a
+finer alphabet separates are rare: the memory-operation class fires on only
+\numbvMemoryPct\% of nodes (Table~\ref{tab:node_dist}). The thirty-two-type
+refinement was not re-run for this version because of its cost, so we make no
+statement about it.
+
+\input{tab_ablation}

@@ -1,0 +1,95 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{What the evidence supports}
+Four statements survive every control we ran. First, a graph network that
+learns embeddings of project-specific text from scratch transfers to new
+projects barely better than chance. Second, any description of nodes that does
+not contain that vocabulary does substantially better, by roughly \numdeltaMin{} to \numdeltaMax{}
+AUC, on both corpora and under every architecture we ran. Third, among the
+vocabulary-free descriptions the differences are small: renaming identifiers is
+about as good as the grammar kind, and an engineered operation taxonomy adds
+nothing to the grammar kind. Fourth, much of the gap between text and the
+vocabulary-free views is a gap in representing function size: within size bins
+the grammar kind is not distinguishable from text, and on DiverseVul no GGNN view is.
+The first two statements are consistent with a simple account: a lexical model's input at test time is largely out-of-vocabulary, and
+the part that is in vocabulary correlates with project identity rather than with
+the weakness. We have not isolated the mechanism experimentally (for instance
+by varying the out-of-vocabulary rate while holding everything else fixed), so
+this remains an interpretation.
+
+\subsection{What it does not show}
+The results do not show that grammar kinds, or any node description, make
+vulnerability detection work across projects. A rule that ranks functions by
+their node count beats every network in the study (Section~\ref{sec:rq_reference}),
+and on BigVul a classifier that sees only formatting beats all of them
+(Section~\ref{sec:artefact}),
+and the gains of the vocabulary-free views over text largely vanish within
+bins of function size (Section~\ref{sec:rq_representation}). Nor do they
+show that text is harmful in general: a fine-tuned pretrained code model reading
+format-normalised source beats the graph models by a small margin
+(Section~\ref{sec:rq_reference}). The honest reading is that the
+standard from-scratch lexical baseline of graph-based detectors is weak under
+project-disjoint evaluation, so improvements over it are cheap and should be
+compared with the stronger baselines listed above.
+
+\subsection{Evaluating an abstraction before crediting it}
+For a languages audience the methodological point is the more portable one. A
+proposed abstraction over a parse tree should be examined on two fronts that
+are rarely both reported. As a program analysis, it should be scored against
+annotated ground truth with agreement and uncertainty reported, as in
+Section~\ref{sec:rq_analysis}; the first version of this work did that with a
+single, non-blind annotator and reported an accuracy higher than the blind
+protocol supports. As a representation, it should be compared with the parser's
+own alphabet through the two conditional entropies of Section~\ref{sec:rq_why},
+which cost minutes and would have predicted our null from the definition of the
+abstraction. A third check is cheap and is the one we most nearly omitted: ask
+whether a function-length rule does as well.
+
+\subsection{Threats to validity and limitations}
+\label{sec:limitations}
+
+\textbf{Graph fidelity.} Our graphs are tree-sitter syntax trees with sibling and
+approximate def-use edges, not Code Property Graphs. Every compared system
+consumes the same graph, so the comparison is internally fair, but absolute
+performance is bounded by this choice and conclusions may differ with richer
+graphs.
+
+\textbf{Sample, truncation and length.} Each corpus is a uniform random sample
+of about 10{,}000 functions (roughly \numbigvulVuln{} and \numdiversevulVuln{}
+vulnerable functions). The 200-node cap truncates a quarter or fewer of
+functions overall but far more of the vulnerable ones (Table~\ref{tab:corpora}),
+so what lies beyond the cap is invisible to every system. Because vulnerable
+functions are longer, any detector may partly learn length; we measured this
+rather than removing it.
+
+\textbf{Training budget and tuning.} Every system trains for the same fixed
+number of epochs with hyper-parameters chosen in advance and not tuned on any
+fold (Table~\ref{tab:hparams}). A longer or tuned schedule could change absolute
+numbers, in particular for the lexical view, although fixing the budget across
+views is what makes the comparison controlled. Each fold uses a single
+initialisation seed shared across systems, so run-to-run variance within a fold
+is not estimated; the paired tests treat folds, not seeds, as the unit.
+
+\textbf{Dependence between folds.} Folds from the second repeat reuse some test
+projects of the first, so the ten folds are not independent. The cluster
+bootstrap resamples projects and the Wilcoxon test is reported alongside it, but
+the effective sample size is smaller than ten.
+
+\textbf{Annotation.} The callee validation uses two blind annotators and a
+third pass on disagreements, but all three are language models; no human
+labelled the sheets. The original, single-annotator labels agree with the new
+consensus at Cohen's $\kappa$ of \numdevignOrigKappa{}. A human second
+annotator remains desirable, and the released sheets allow one to be added.
+Several classes have few positive names, so their intervals are wide.
+
+\textbf{Label noise and language.} We inherit the labels of the corpora, whose
+accuracy is contested in the literature that produced them, and we study C only. Function-level labels have a further limit: for most functions in these
+corpora, vulnerability cannot be decided without calling
+context~\cite{risse2025topscore, gao2025mono}, which bounds what any
+function-level detector, including ours, can learn.
+
+\textbf{Pretrained references.} The fine-tuned model reproduces only the
+function-level classifier of LineVul, for three epochs, without checkpoint
+selection; the UniXcoder result is a frozen encoder with a linear probe on 256
+tokens. Longer or tuned schedules, or larger models, could score higher.

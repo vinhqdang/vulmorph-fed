@@ -1,0 +1,374 @@
+\section{Operation Abstraction}
+\label{sec:method}
+
+The object of study is a labelling function that replaces a program's
+project-specific lexical surface with a small alphabet of operation types
+fixed by the language grammar. This section specifies it, states the
+projection lattice relating its three granularities, and defines the graph on
+which it operates. Section~\ref{sec:experiment} then evaluates it twice: as a
+static analysis, against annotated ground truth, and as a representation, by
+its effect on cross-project detection.
+
+\subsection{Overview and a running example}
+\label{sec:overview}
+
+Figure~\ref{fig:pipeline} shows the whole pipeline. A C function is parsed into
+a syntax-tree graph. Each node of that graph is then described to the neural
+network by one of several \emph{views}, and the views are the object of study.
+Everything downstream of the view (the network, the pooling, the training
+procedure) is the same in every experiment.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, minimum height=8mm, align=center,
+              inner sep=3pt, fill=gray!8},
+  view/.style={draw, rounded corners=2pt, minimum height=6mm, align=center,
+               inner sep=2pt, fill=blue!7, font=\footnotesize},
+  fixed/.style={draw, dashed, rounded corners=3pt, inner sep=5pt},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  \node[box] (src) {C function\\(source text)};
+  \node[box, right=7mm of src] (parse) {tree-sitter\\parse};
+  \node[box, right=7mm of parse] (graph) {Program graph\\AST + SIB + DU edges\\$\le 200$ nodes};
+  \node[view, below=11mm of parse, xshift=-18mm] (lex) {lexical\\token text};
+  \node[view, right=2mm of lex] (anon) {anonymised\\token};
+  \node[view, right=2mm of anon] (kind) {grammar\\kind $\kappa$};
+  \node[view, right=2mm of kind] (op) {operation\\type $\phi_8$};
+  \node[box, below=11mm of anon, xshift=14mm] (emb) {node embedding\\(sum of selected views)};
+  \node[box, right=7mm of emb] (gnn) {backbone\\GGNN / GAT / GIN\\or Transformer};
+  \node[box, right=7mm of gnn] (head) {mean--max\\readout + MLP};
+  \node[box, below=9mm of head] (out) {vulnerability\\score};
+  \draw[arr] (src) -- (parse);
+  \draw[arr] (parse) -- (graph);
+  \draw[arr] (graph.south) -- ++(0,-3mm) -| (op.north);
+  \draw[arr] (lex.south) |- ($(emb.west)+(0,1mm)$);
+  \draw[arr] (anon.south) -- (anon.south |- emb.north);
+  \draw[arr] (kind.south) -- (kind.south |- emb.north);
+  \draw[arr] (op.south) |- ($(emb.east)+(0,2.5mm)$);
+  \draw[arr] (emb) -- (gnn);
+  \draw[arr] (gnn) -- (head);
+  \draw[arr] (head) -- (out);
+  \begin{pgfonlayer}{background}
+    \node[fixed, fit=(emb)(gnn)(head), label={[font=\footnotesize]above:held fixed in every comparison}] {};
+  \end{pgfonlayer}
+\end{tikzpicture}
+\caption{Pipeline. The only component that varies between compared systems is
+the choice of node view(s) (blue). The dashed region (embedding width, backbone
+depth, readout, optimiser, training budget) is identical across views.
+Evaluation always holds out whole projects.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Running example} Consider the function body
+\texttt{n = len(buf); p = av\_malloc(n * 4); if (!p) return -1;}.
+A node of its tree can be described in four ways. Its \emph{lexical token} is
+the text written in the source (\texttt{av\_malloc}, \texttt{n}, \texttt{buf}):
+this is a property of the project that wrote it. Its \emph{anonymised token}
+keeps only which names recur (\texttt{FUN\_0}, \texttt{VAR\_0},
+\texttt{VAR\_1}). Its \emph{grammar kind} $\kappa$ is the name of the grammar
+rule that produced it (\texttt{call\_expression}, \texttt{identifier},
+\texttt{binary\_expression}), which depends only on the C language. Its
+\emph{operation type} $\phi$ is a hand-built label for what the node does to
+memory or control flow (\texttt{av\_malloc(...)} is a \texttt{MEMORY\_ACCESS}
+node, \texttt{!p} a \texttt{COMPARISON}). Terms used throughout the paper
+follow these four definitions.
+
+\subsection{Program Graphs}
+\label{sec:graph_construction}
+
+Each function is parsed with \texttt{tree-sitter}, an incremental,
+error-tolerant parser that recovers a usable tree from non-preprocessed C.
+That property matters here: vulnerability corpora ship isolated functions
+without their headers, so a parser requiring a complete translation unit
+cannot be used. From the resulting tree we build $G = (\mathcal{V},
+\mathcal{E})$:
+
+\begin{itemize}
+    \item $\mathcal{V}$: named AST nodes in pre-order, capped at 200;
+    \item $\mathcal{E}_{AST}$: parent--child edges, both directions;
+    \item $\mathcal{E}_{SIB}$: consecutive named siblings, giving source order;
+    \item $\mathcal{E}_{DU}$: a def-use approximation linking successive
+          occurrences of the same identifier leaf.
+\end{itemize}
+
+with $\mathcal{E} = \mathcal{E}_{AST} \cup \mathcal{E}_{SIB} \cup
+\mathcal{E}_{DU}$, giving on average \numbigvulNodes{} nodes and \numbigvulEdges{} edges per
+function in BigVul (\numdiversevulNodes{} and \numdiversevulEdges{} in DiverseVul). We state plainly that this is a syntax graph with a data-dependence
+approximation, not a Code Property Graph~\cite{yamaguchi2014modeling}:
+interprocedural control flow and points-to-precise dependence are absent.
+Section~\ref{sec:limitations} discusses what that bounds.
+
+\subsection{The Labelling Function $\phi$}
+\label{sec:phi}
+
+Let $K$ be the node-kind alphabet of the tree-sitter C grammar ($|K| = 363$)
+and $\mathcal{T}_{32}$ the operation alphabet of Table~\ref{tab:taxonomy}. The
+abstraction is a total function
+\begin{equation}
+    \phi : \mathcal{V} \longrightarrow \mathcal{T}_{32} \cup \{\bot\},
+\label{eq:phi}
+\end{equation}
+where $\bot$ (\texttt{UNKNOWN}) labels nodes carrying no operation semantics.
+$\phi$ is deterministic and needs no name resolution, no build system and no
+whole-program context. It is defined by cases on the node's grammar kind:
+
+\begin{enumerate}
+    \item \textbf{Call expressions} are labelled by their callee name through
+          $\psi$ (Section~\ref{sec:psi}); an unrecognised callee yields
+          \texttt{CALL\_SITE}. User-defined functions, macros and calls
+          through function pointers therefore all receive a label without
+          resolution.
+    \item \textbf{Kind-determined nodes} follow a fixed table:
+          \texttt{subscript\_expression} $\to$ \texttt{ARRAY\_INDEX};
+          \texttt{field\_expression} $\to$ \texttt{FIELD\_ACCESS};
+          \texttt{cast\_expression} $\to$ \texttt{CAST};
+          \texttt{if}/\texttt{switch}/\texttt{case} $\to$ \texttt{BRANCH\_*};
+          loops $\to$ \texttt{LOOP\_*};
+          \texttt{break}/\texttt{continue}/\texttt{goto}/\texttt{return} $\to$
+          \texttt{JUMP\_*}/\texttt{RETURN};
+          \texttt{assignment\_expression} and initialising declarators $\to$
+          \texttt{ASSIGN}; \texttt{update\_expression} $\to$
+          \texttt{ARITH\_ADD}.
+    \item \textbf{Operator-determined nodes}: a \texttt{binary\_expression} is
+          labelled by its operator token ($+\,-\ \to$ \texttt{ARITH\_ADD};
+          $*\,/\ \to$ \texttt{ARITH\_MUL}; \texttt{\%} $\to$
+          \texttt{ARITH\_MOD}; bitwise $\to$ \texttt{BITWISE\_OP}; shifts
+          $\to$ \texttt{SHIFT\_OP}; equality $\to$ \texttt{COMPARISON\_EQ};
+          relational $\to$ \texttt{COMPARISON\_REL}; logical $\to$
+          \texttt{LOGICAL\_OP}). A \texttt{pointer\_expression} is
+          \texttt{PTR\_DEREF} or \texttt{ADDR\_OF} by its prefix operator;
+          unary \texttt{!} is \texttt{LOGICAL\_OP}.
+    \item \textbf{Otherwise} $\phi(v) = \bot$.
+\end{enumerate}
+
+\subsubsection{Callee classification $\psi$}
+\label{sec:psi}
+
+$\psi$ maps a callee name to an operation class in two stages.
+
+\textbf{Stage 1 (exact).} A fixed allow-list of C standard-library names,
+grouped by the memory effect they carry: allocation, reallocation, release,
+block copy, block set, string copy, concatenation, buffer-writing formatting,
+length query, and stream I/O.
+
+\textbf{Stage 2 (component).} Production C rarely calls those directly:
+FFmpeg wraps allocation as \texttt{av\_malloc}, GLib as \texttt{g\_malloc},
+the Linux kernel as \texttt{kmalloc}, OpenSSL as \texttt{OPENSSL\_malloc}.
+Stage 2 splits the callee identifier into components on underscore and
+camel-case boundaries and fires when a \emph{whole component} matches an
+operation word.
+
+Whole-component matching, rather than substring matching, is load-bearing.
+Substring matching --- the obvious implementation --- is measurably wrong on
+real code: it labels \texttt{\_\_put\_user} and \texttt{skb\_put} (writes) as
+release operations via ``put'', \texttt{gen\_new\_label} as allocation via
+``new'', \texttt{float64\_is\_zero} (a predicate) as a block set via ``zero'',
+and \texttt{reallocate\_view} as reallocation, while \emph{missing}
+\texttt{copy\_to\_user}, a genuine bounded copy.
+Section~\ref{sec:rq_analysis} quantifies the resulting error.
+
+We further separate stream I/O from buffer formatting. \texttt{printf} and
+\texttt{fprintf} write to a stream and carry no caller-buffer overflow
+semantics; only the \texttt{s*printf} and \texttt{scanf} families fill a
+caller-supplied buffer. The distinction is not cosmetic: in our Devign sample
+\texttt{fprintf} and \texttt{printf} alone account for 655 call sites, every
+one of which a conflated rule would count as a memory operation.
+
+\subsection{The Projection Lattice}
+\label{sec:lattice}
+
+Three granularities are defined --- $\mathcal{T}_{32}$ (finest),
+$\mathcal{T}_{16}$, $\mathcal{T}_{8}$ --- related by surjections
+\begin{equation}
+    \pi_{16} : \mathcal{T}_{32} \to \mathcal{T}_{16}, \qquad
+    \pi_{8}  : \mathcal{T}_{16} \to \mathcal{T}_{8},
+\label{eq:projections}
+\end{equation}
+each extended to fix $\bot$. Coarser labellings are compositions,
+$\phi_{16} = \pi_{16} \circ \phi$ and
+$\phi_{8} = \pi_8 \circ \pi_{16} \circ \phi$, so the granularities are nested
+\emph{by construction} rather than separately specified.
+
+\begin{proposition}[Nesting]
+\label{prop:nesting}
+For all $u, v \in \mathcal{V}$, $\phi(u) = \phi(v) \Rightarrow \phi_{16}(u) =
+\phi_{16}(v) \Rightarrow \phi_{8}(u) = \phi_{8}(v)$. Equivalently, the
+partition of $\mathcal{V}$ induced by $\phi_8$ is coarser than that induced by
+$\phi_{16}$, which is coarser than that induced by $\phi$.
+\end{proposition}
+
+\begin{proof}
+Immediate from Eq.~\eqref{eq:projections}: $\phi_{16}$ and $\phi_8$ are
+compositions of $\phi$ with total functions, and applying a function to equal
+arguments yields equal results. The induced partitions are the preimages of a
+chain of surjections, hence a chain of coarsenings.
+\end{proof}
+
+The consequence is that varying granularity varies exactly one quantity --- the
+coarseness of a single labelling --- so the granularity experiment in
+Section~\ref{sec:experiment} is interpretable, which a comparison of three
+independently designed schemes would not be.
+
+\begin{table}[t]
+\centering
+\caption{The $|\mathcal{T}_8| = 8$ operation alphabet and the
+$\mathcal{T}_{32}$ classes each abstracts. $\bot$ (\texttt{UNKNOWN}) labels
+nodes with no operation semantics: declarations, identifiers, literals,
+punctuation.}
+\label{tab:taxonomy}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+$\mathcal{T}_8$ & abstracts ($\mathcal{T}_{32}$) & carries \\
+\midrule
+\texttt{MEMORY\_ACCESS} & \texttt{MEMORY\_\{ALLOC,REALLOC,FREE,COPY,SET\}}, \texttt{STRING\_\{COPY,CONCAT,FORMAT,LENGTH\}} & buffer lifetime, bounds \\
+\texttt{ARRAY\_INDEX}   & \texttt{ARRAY\_INDEX} & indexed access \\
+\texttt{PTR\_DEREF}     & \texttt{PTR\_DEREF}, \texttt{ADDR\_OF}, \texttt{FIELD\_ACCESS}, \texttt{CAST} & indirection \\
+\texttt{CONTROL\_BRANCH}& \texttt{BRANCH\_\{IF,SWITCH\}}, \texttt{LOOP\_\{FOR,WHILE\}}, \texttt{JUMP\_\{BREAK,GOTO\}}, \texttt{RETURN} & reachability \\
+\texttt{ARITH\_OP}      & \texttt{ARITH\_\{ADD,MUL,MOD\}}, \texttt{BITWISE\_OP}, \texttt{SHIFT\_OP} & value computation \\
+\texttt{COMPARISON}     & \texttt{COMPARISON\_\{EQ,REL\}}, \texttt{LOGICAL\_OP} & guards \\
+\texttt{CALL\_SITE}     & \texttt{CALL\_SITE}, \texttt{IO\_CALL} & unresolved or non-memory calls \\
+\texttt{ASSIGN}         & \texttt{ASSIGN} & value flow \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Node Views}
+\label{sec:features}
+
+A \emph{view} is the symbol (or symbols) from which a node's learned embedding
+is looked up. Table~\ref{tab:modes} defines every view used in the paper. The
+definitions matter for fairness, because a lexical baseline that carries no
+information about node types would be compared against views that do. We
+therefore also include the combinations that real detectors use: Devign and
+ReVeal initialise a node with its code text together with its node
+type~\cite{zhou2019devign, chakraborty2022deep}, which corresponds to our
+\texttt{lex+$\kappa$} view.
+
+\begin{table}[t]
+\centering
+\caption{Node views. Leaves are tokens such as identifiers, literals and
+keywords; internal nodes are the syntactic constructs above them. ``Invariant''
+means the symbol alphabet is the same for every project. Embeddings of
+combined views are summed.}
+\label{tab:modes}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llllc}
+\toprule
+View & Leaf node carries & Internal node carries & Alphabet & Invariant \\
+\midrule
+\texttt{lexical} & source text ($\le 30$ chars, else \texttt{<LONG>}) & single token \texttt{<INTERNAL>} & training-fold tokens, at most 9{,}999 + \texttt{<UNK>} & no \\
+\texttt{anon} & identifiers renamed by order of first appearance in the function, separately for variables, callees, fields, types and labels (\texttt{VAR\_i}, \texttt{FUN\_i}, \texttt{FIELD\_i}, \texttt{TYPE\_i}, \texttt{LABEL\_i}; index capped at 15); numbers $\to$ \texttt{NUM}; strings and characters $\to$ \texttt{STR}; free-text leaves such as comments by their node kind; other named leaves (e.g.\ primitive type names) keep their text & \texttt{<INTERNAL>} & $\approx$ 1{,}000 symbols & mostly \\
+$\kappa$ & grammar kind & grammar kind & $|K|{+}1 = 364$ & yes \\
+$\phi_8$ & operation type ($\bot$ if none) & operation type ($\bot$ if none) & 9 & yes \\
+$\kappa{+}\phi$ & $\kappa$ and $\phi_8$ & $\kappa$ and $\phi_8$ & 364 and 9 & yes \\
+\texttt{lex+$\kappa$} & lexical and $\kappa$ & \texttt{<INTERNAL>} and $\kappa$ & as above & no \\
+\texttt{anon+$\kappa$} & anonymised and $\kappa$ & \texttt{<INTERNAL>} and $\kappa$ & as above & mostly \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{The lexical view, precisely} Each leaf carries its exact source
+text. Every internal node carries the same token \texttt{<INTERNAL>}, so the
+plain lexical view contains \emph{no} node-type information; it is the
+``text only'' condition. Tokens enter a per-fold dictionary built \emph{only}
+from the training projects (the at most 9{,}999 most frequent tokens occurring at
+least twice, plus \texttt{<UNK>}); every token not in that dictionary, including every token that
+exists only in held-out projects, is mapped to a single \texttt{<UNK>}
+embedding at test time. Out-of-vocabulary behaviour on unseen projects is
+therefore part of what the lexical view is measured on.
+
+\paragraph{Why anonymisation is a separate baseline} Anonymising identifiers
+is the standard way to remove project vocabulary while keeping text
+(Section~\ref{sec:background}). The \texttt{anon} and \texttt{anon+$\kappa$}
+views isolate what grammar kinds add beyond that: if renaming identifiers
+already closes the gap, the grammar kind is not needed.
+
+\paragraph{The operation view} Our default combined view is
+\begin{equation}
+    \mathbf{x}_v = E_{\mathrm{op}}\big[\phi_8(v)\big]
+                 + E_{\mathrm{kind}}\big[\kappa(v)\big],
+\label{eq:features}
+\end{equation}
+where $E_{\mathrm{op}},E_{\mathrm{kind}}$ are learned tables with $9$ and $364$
+rows. Both alphabets are fixed by the C grammar and the taxonomy, hence
+identical across projects and corpora.
+
+One caveat, stated precisely. Node \emph{features} contain no identifier, but
+$\phi$ \emph{consults} identifier text to classify a callee, so a bounded
+amount of name-derived information (at most
+$\log_2(|\mathcal{T}_{32}|+1) \approx 5$ bits per call node) influences the
+representation. What does not survive is the identifier itself, its spelling,
+or any project-specific vocabulary.
+
+\subsection{Networks and training, in brief}
+\label{sec:networks}
+
+A \emph{backbone} is the network that passes information between nodes. We use
+three message-passing networks over the program graph: a gated graph neural
+network (\textbf{GGNN}), in which each node updates its state from its
+neighbours with a gated recurrent unit; a graph attention network
+(\textbf{GAT}), which weights neighbours by learned attention; and a graph
+isomorphism network (\textbf{GIN}), which sums neighbour states and passes them
+through a small perceptron. A fourth, non-graph backbone is a \textbf{Transformer}
+encoder that applies self-attention over the nodes listed in \emph{pre-order}
+(the order in which a depth-first walk first visits them) and ignores the
+edges. After the backbone, a \emph{readout} pools the node vectors into one
+vector per function (the concatenation of their element-wise mean and
+maximum), and a small perceptron outputs the vulnerability score. Training
+minimises a binary cross-entropy in which vulnerable functions are weighted up
+by the benign-to-vulnerable ratio of the training set (capped at 20)
+\emph{(class-weighted loss)}. ``Def-use'' edges connect successive occurrences
+of the same identifier, a cheap stand-in for data flow; ``named nodes'' are the
+syntax-tree nodes the grammar names (punctuation tokens are excluded).
+
+\subsection{Algorithms}
+\label{sec:algorithms}
+
+Algorithm~\ref{alg:graph} gives the construction of a node's views;
+Algorithm~\ref{alg:protocol} gives the evaluation protocol that every reported
+number follows.
+
+\begin{algorithm}[t]
+\caption{Program graph and node views for one function}
+\label{alg:graph}
+\begin{algorithmic}[1]
+\REQUIRE C source $f$, node cap $N=200$
+\STATE $T \leftarrow \textsc{TreeSitterParse}(f)$
+\STATE $V \leftarrow$ first $N$ named nodes of $T$ in pre-order; record $n_{\text{full}}=|\text{named nodes}|$
+\FOR{each $v \in V$}
+  \STATE $\kappa(v) \leftarrow$ grammar kind of $v$
+  \STATE $\phi(v) \leftarrow$ \textbf{case} kind of $v$:
+  \STATE \quad call: $\psi(\text{callee name})$ \COMMENT{exact allow-list, then whole-component match}
+  \STATE \quad kind-determined: table lookup \COMMENT{rule 2 of Section~\ref{sec:phi}}
+  \STATE \quad binary / pointer / unary: by operator token
+  \STATE \quad otherwise $\bot$
+  \IF{$v$ is a leaf}
+     \STATE $\text{lex}(v) \leftarrow$ source text of $v$;\ $\text{anon}(v) \leftarrow \textsc{Rename}(v)$ \COMMENT{first occurrence in $f$}
+  \ELSE
+     \STATE $\text{lex}(v) \leftarrow \text{anon}(v) \leftarrow \texttt{<INTERNAL>}$
+  \ENDIF
+\ENDFOR
+\STATE $\mathcal{E} \leftarrow$ AST edges (both directions) $\cup$ sibling edges $\cup$ def-use edges between successive occurrences of an identifier
+\RETURN graph $(V,\mathcal{E})$ with views $\kappa,\phi,\text{lex},\text{anon}$ per node
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Cross-project evaluation of one (view, backbone) system}
+\label{alg:protocol}
+\begin{algorithmic}[1]
+\REQUIRE corpus sample $D$ (uniform random, seeded), view $m$, backbone $b$
+\STATE remove near-duplicates from $D$ by their $(\kappa,\phi)$ node sequences
+\STATE hold the projects whose size exceeds $0.3\times$ the mean fold train-only
+\STATE deal the other projects into $5$ folds, twice with different shuffles: $10$ folds
+\FOR{fold $k=1,\dots,10$}
+   \STATE train set $\leftarrow$ all functions of projects not in fold $k$
+   \STATE fit the lexical dictionary on the train set only
+   \STATE initialise model with seed $1000+k$; train for $10$ epochs with class-weighted loss
+   \STATE score the held-out projects; store AUC, AUPRC and the raw scores
+\ENDFOR
+\STATE compare two systems by paired fold differences (Wilcoxon) and a cluster bootstrap over held-out projects
+\end{algorithmic}
+\end{algorithm}
